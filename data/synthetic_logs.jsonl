@@ -1,0 +1,35 @@
+{"id":"OLD20","at":"2026-10-01T08:55:00Z","kind":"login","host":"APP02","boot_id":"old-boot","session":"S20","account":"svc_ops","source":"WS17","outcome":"success"}
+{"id":"L01","at":"2026-10-01T09:00:00Z","kind":"login","host":"APP01","boot_id":"B1","session":"S10","account":"svc_ops","source":"WS17","outcome":"success"}
+{"id":"L02","at":"2026-10-01T09:00:40Z","kind":"login","host":"APP01","boot_id":"B1","session":"S11","account":"svc_ops","source":"BACKUP01","outcome":"success"}
+{"id":"FOREIGN10","at":"2026-10-01T09:00:45Z","kind":"login","host":"APP04","boot_id":"B1","session":"S10","account":"svc_ops","source":"BACKUP01","outcome":"success"}
+{"id":"P01","at":"2026-10-01T09:00:50Z","kind":"process","host":"APP01","boot_id":"B1","process_key":"proc-101","session":"S10","account":"svc_ops","image":"powershell.exe","command":"powershell.exe Get-Content status.csv"}
+{"id":"F01","at":"2026-10-01T09:01:00Z","kind":"file_write","host":"APP01","boot_id":"B1","process_key":"proc-101","path":"C:/ProgramData/stage.ps1"}
+{"id":"NF01","at":"2026-10-01T09:01:10Z","kind":"file_write","host":"APP04","boot_id":"B1","path":"C:/Reports/status.csv","session":"S10"}
+{"id":"L04","at":"2026-10-01T09:10:00Z","kind":"login","host":"APP02","boot_id":"B2","session":"S20","account":"svc_ops","source":"BACKUP01","outcome":"success"}
+{"id":"L05","at":"2026-10-01T09:10:30Z","kind":"login","host":"APP02","boot_id":"B2","session":"S21","account":"svc_ops","source":"WS17","outcome":"success"}
+{"id":"P02","at":"2026-10-01T09:10:40Z","kind":"process","host":"APP02","boot_id":"B2","process_key":"proc-201","session":"S20","account":"svc_ops","image":"backup-agent.exe","command":"backup-agent.exe --prepare-job"}
+{"id":"F02","at":"2026-10-01T09:11:00Z","kind":"file_write","host":"APP02","boot_id":"B2","process_key":"proc-201","session":"S20","path":"C:/Backup/prepare.ps1"}
+{"id":"N02","at":"2026-10-01T09:11:10Z","kind":"network","host":"APP02","boot_id":"B2","process_key":"proc-201","session":"S20","destination":"10.0.0.20","port":443}
+{"id":"L06","at":"2026-10-01T09:20:00Z","kind":"login","host":"APP03","boot_id":"B3","session":"S30","account":"svc_ops","source":"WS17","outcome":"success"}
+{"id":"L07","at":"2026-10-01T09:20:40Z","kind":"login","host":"APP03","boot_id":"B3","session":"S31","account":"svc_ops","source":"BACKUP01","outcome":"success"}
+{"id":"F03","at":"2026-10-01T09:21:00Z","kind":"file_write","host":"APP03","boot_id":"B3","process_key":"proc-missing","path":"C:/ProgramData/unknown.exe"}
+{"id":"L50","at":"2026-10-01T09:30:00Z","kind":"login","host":"APP05","boot_id":"B5","session":"S50","account":"svc_ops","source":"WS17","outcome":"success"}
+{"id":"L51","at":"2026-10-01T09:30:40Z","kind":"login","host":"APP05","boot_id":"B5","session":"S51","account":"svc_ops","source":"BACKUP01","outcome":"success"}
+{"id":"P05","at":"2026-10-01T09:30:50Z","kind":"process","host":"APP05","boot_id":"B5","process_key":"proc-501","session":"S50","account":"svc_ops","image":"powershell.exe","command":"powershell.exe -EncodedCommand RwBlAHQALQBEAGEAdABlAA=="}
+{"id":"F05","at":"2026-10-01T09:31:00Z","kind":"file_write","host":"APP05","boot_id":"B5","process_key":"proc-501","path":"C:/ProgramData/update.ps1"}
+{"id":"N05","at":"2026-10-01T09:31:30Z","kind":"network","host":"APP05","boot_id":"B5","process_key":"proc-501","destination":"198.51.100.20","port":443}
+{"id":"T05","at":"2026-10-01T09:32:00Z","kind":"task_create","host":"APP05","boot_id":"B5","process_key":"proc-501","session":"S50","task_name":"DailyUpdate","command":"powershell.exe -File C:/ProgramData/update.ps1"}
+{"id":"L60","at":"2026-10-01T09:40:00Z","kind":"login","host":"APP06","boot_id":"B6","session":"S60","account":"svc_ops","source":"BACKUP01","outcome":"success"}
+{"id":"P06A","at":"2026-10-01T09:40:10Z","kind":"process","host":"APP06","boot_id":"B6","process_key":"bad-reused-key","session":"S60","image":"backup-agent.exe","command":"backup-agent.exe --inventory"}
+{"id":"L61","at":"2026-10-01T09:40:40Z","kind":"login","host":"APP06","boot_id":"B6","session":"S61","account":"svc_ops","source":"WS17","outcome":"success"}
+{"id":"P06B","at":"2026-10-01T09:40:50Z","kind":"process","host":"APP06","boot_id":"B6","process_key":"bad-reused-key","session":"S61","image":"powershell.exe","command":"powershell.exe -enc RwBlAHQALQBEAGEAdABlAA=="}
+{"id":"F06","at":"2026-10-01T09:41:00Z","kind":"file_write","host":"APP06","boot_id":"B6","process_key":"bad-reused-key","session":"S61","path":"C:/Temp/reused.ps1"}
+{"id":"L70","at":"2026-10-01T09:50:00Z","kind":"login","host":"APP07","session":"S70","account":"svc_ops","source":"WS17","outcome":"success"}
+{"id":"F07","at":"2026-10-01T09:51:00Z","kind":"file_write","host":"APP07","session":"S70","path":"C:/Temp/missing-scope.exe"}
+{"id":"L80","at":"2026-10-01T10:00:00Z","kind":"login","host":"APP08","boot_id":"B8","session":"S80","account":"svc_ops","source":"WS17","outcome":"success"}
+{"id":"NP80","at":"2026-10-01T10:00:20Z","kind":"process","host":"APP08","boot_id":"B8","process_key":"proc-801","session":"S80","pid":1234,"image":"backup-agent.exe","command":"backup-agent.exe --inventory"}
+{"id":"F08","at":"2026-10-01T10:01:00Z","kind":"file_write","host":"APP08","boot_id":"B8","pid":1234,"path":"C:/Temp/pid-only.exe"}
+{"id":"NL01","at":"2026-10-01T10:10:00Z","kind":"login","host":"DESKTOP01","boot_id":"BD1","session":"SD1","account":"alice","source":"CONSOLE","outcome":"success"}
+{"id":"NP01","at":"2026-10-01T10:10:10Z","kind":"process","host":"DESKTOP01","boot_id":"BD1","process_key":"desktop-editor","session":"SD1","image":"notepad.exe","command":"notepad.exe report.txt"}
+{"id":"NF02","at":"2026-10-01T10:10:30Z","kind":"file_write","host":"DESKTOP01","boot_id":"BD1","process_key":"desktop-editor","path":"C:/Documents/report.txt"}
+{"id":"NN01","at":"2026-10-01T10:11:00Z","kind":"network","host":"DESKTOP01","boot_id":"BD1","session":"SD1","destination":"10.0.0.15","port":443}

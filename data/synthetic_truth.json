@@ -1,0 +1,12 @@
+{
+  "description": "Synthetic provenance labels only. No malicious-intent labels. Missing identity evidence is intentionally represented by null.",
+  "attributions": {
+    "F01": "WS17",
+    "F02": "BACKUP01",
+    "F03": null,
+    "P05": "WS17",
+    "P06B": "WS17",
+    "F07": null,
+    "F08": null
+  }
+}

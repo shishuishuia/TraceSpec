@@ -1,0 +1,228 @@
+{
+  "schema_version": "tracespec-comparison/0.1",
+  "budget_per_candidate": 4,
+  "runs": {
+    "nearest": {
+      "candidate_actions": 7,
+      "supported_attributions": 0,
+      "queries_used": 6,
+      "returned_rows": 11,
+      "elapsed_seconds": 0.002944,
+      "attributions": [
+        {
+          "anchor_record_id": "F01",
+          "status": "heuristic",
+          "source": "BACKUP01",
+          "queries_used": 1,
+          "reason": "temporal_proximity_only"
+        },
+        {
+          "anchor_record_id": "F02",
+          "status": "heuristic",
+          "source": "WS17",
+          "queries_used": 1,
+          "reason": "temporal_proximity_only"
+        },
+        {
+          "anchor_record_id": "F03",
+          "status": "heuristic",
+          "source": "BACKUP01",
+          "queries_used": 1,
+          "reason": "temporal_proximity_only"
+        },
+        {
+          "anchor_record_id": "P05",
+          "status": "heuristic",
+          "source": "BACKUP01",
+          "queries_used": 1,
+          "reason": "temporal_proximity_only"
+        },
+        {
+          "anchor_record_id": "P06B",
+          "status": "heuristic",
+          "source": "WS17",
+          "queries_used": 1,
+          "reason": "temporal_proximity_only"
+        },
+        {
+          "anchor_record_id": "F07",
+          "status": "unresolved",
+          "source": null,
+          "queries_used": 0,
+          "reason": "missing_boot_scope"
+        },
+        {
+          "anchor_record_id": "F08",
+          "status": "heuristic",
+          "source": "WS17",
+          "queries_used": 1,
+          "reason": "temporal_proximity_only"
+        }
+      ],
+      "synthetic_attribution_check": {
+        "cases": 7,
+        "answered": 6,
+        "correct": 1,
+        "wrong": 5,
+        "abstained": 1,
+        "missed_candidates": 0,
+        "source_labels": 4,
+        "missed_candidates_with_source": 0,
+        "abstained_with_source": 0,
+        "answered_with_null_label": 2,
+        "unlabeled_candidates": 0,
+        "source_precision": 0.16666666666666666,
+        "source_recall": 0.25,
+        "note": "Fixture source attribution only. A null label expects an unresolved source."
+      }
+    },
+    "fixed": {
+      "candidate_actions": 7,
+      "supported_attributions": 4,
+      "queries_used": 18,
+      "returned_rows": 29,
+      "elapsed_seconds": 0.004449,
+      "attributions": [
+        {
+          "anchor_record_id": "F01",
+          "status": "supported_relation",
+          "source": "WS17",
+          "queries_used": 4,
+          "reason": null
+        },
+        {
+          "anchor_record_id": "F02",
+          "status": "supported_relation",
+          "source": "BACKUP01",
+          "queries_used": 4,
+          "reason": null
+        },
+        {
+          "anchor_record_id": "F03",
+          "status": "unresolved",
+          "source": null,
+          "queries_used": 2,
+          "reason": "process_not_found"
+        },
+        {
+          "anchor_record_id": "P05",
+          "status": "supported_relation",
+          "source": "WS17",
+          "queries_used": 4,
+          "reason": null
+        },
+        {
+          "anchor_record_id": "P06B",
+          "status": "supported_relation",
+          "source": "WS17",
+          "queries_used": 3,
+          "reason": null
+        },
+        {
+          "anchor_record_id": "F07",
+          "status": "unresolved",
+          "source": null,
+          "queries_used": 0,
+          "reason": "missing_boot_scope"
+        },
+        {
+          "anchor_record_id": "F08",
+          "status": "unresolved",
+          "source": null,
+          "queries_used": 1,
+          "reason": "missing_process_instance_key"
+        }
+      ],
+      "synthetic_attribution_check": {
+        "cases": 7,
+        "answered": 4,
+        "correct": 4,
+        "wrong": 0,
+        "abstained": 3,
+        "missed_candidates": 0,
+        "source_labels": 4,
+        "missed_candidates_with_source": 0,
+        "abstained_with_source": 0,
+        "answered_with_null_label": 0,
+        "unlabeled_candidates": 0,
+        "source_precision": 1.0,
+        "source_recall": 1.0,
+        "note": "Fixture source attribution only. A null label expects an unresolved source."
+      }
+    },
+    "active": {
+      "candidate_actions": 7,
+      "supported_attributions": 4,
+      "queries_used": 18,
+      "returned_rows": 30,
+      "elapsed_seconds": 0.004442,
+      "attributions": [
+        {
+          "anchor_record_id": "F01",
+          "status": "supported_relation",
+          "source": "WS17",
+          "queries_used": 4,
+          "reason": null
+        },
+        {
+          "anchor_record_id": "F02",
+          "status": "supported_relation",
+          "source": "BACKUP01",
+          "queries_used": 4,
+          "reason": null
+        },
+        {
+          "anchor_record_id": "F03",
+          "status": "unresolved",
+          "source": null,
+          "queries_used": 2,
+          "reason": "process_not_found"
+        },
+        {
+          "anchor_record_id": "P05",
+          "status": "supported_relation",
+          "source": "WS17",
+          "queries_used": 4,
+          "reason": null
+        },
+        {
+          "anchor_record_id": "P06B",
+          "status": "supported_relation",
+          "source": "WS17",
+          "queries_used": 3,
+          "reason": null
+        },
+        {
+          "anchor_record_id": "F07",
+          "status": "unresolved",
+          "source": null,
+          "queries_used": 0,
+          "reason": "missing_boot_scope"
+        },
+        {
+          "anchor_record_id": "F08",
+          "status": "unresolved",
+          "source": null,
+          "queries_used": 1,
+          "reason": "missing_process_instance_key"
+        }
+      ],
+      "synthetic_attribution_check": {
+        "cases": 7,
+        "answered": 4,
+        "correct": 4,
+        "wrong": 0,
+        "abstained": 3,
+        "missed_candidates": 0,
+        "source_labels": 4,
+        "missed_candidates_with_source": 0,
+        "abstained_with_source": 0,
+        "answered_with_null_label": 0,
+        "unlabeled_candidates": 0,
+        "source_precision": 1.0,
+        "source_recall": 1.0,
+        "note": "Fixture source attribution only. A null label expects an unresolved source."
+      }
+    }
+  }
+}

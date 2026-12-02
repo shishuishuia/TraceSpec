@@ -1,0 +1,1629 @@
+===== PAGE 1 =====
+HunterAgent: Neuro-Symbolic Attack Trace
+Reconstruction under Anti-Forensics
+Guangze Zhao 1,2,4, Yongzheng Zhang 1, Weilin Gai 3,4, Hongri Liu 2, Yuliang Wei2, Bailing Wang 2,5,6,†
+Abstract—Modern alert-triage systems have significantly re-
+duced the burden on Security Operations Centers (SOCs) by
+filtering false positives, yet flagging a high-risk alert is only the
+beginning of incident response. The subsequent phase—threat
+hunting and investigation—requires analysts to reconstruct the
+causal attack chain across heterogeneous, partially corrupted
+logs. Against Advanced Persistent Threats (APTs) employing
+targeted anti-forensics (parent-PID spoofing, log wiping, fileless
+execution), deterministic provenance graphs sever into disjoint
+subgraphs and stall. Deploying autonomous Large Language
+Model (LLM) agents to bridge the gap introduces a different
+failure: treating retrospective tracing as open-ended text genera-
+tion, unconstrained agents fabricate causal links that violate OS
+physics, producing narratives that are fluent but inadmissible
+for forensic audit. We propose HunterAgent, a neuro-symbolic
+threat-hunting framework that reframes trace reconstruction as a
+cost-bounded heuristic graph search under partial observability.
+HunterAgent employs anAsymmetric Generator–Verifierpipeline:
+the LLM acts strictly as a semantic hypothesis proposer within
+a typed ontology, while a deterministic Verifier grounds each
+hypothesis through identifier-level collisions onsurviving orthog-
+onal telemetry(network 5-tuples, file inodes, PPID chains, ETW
+callbacks). To resolve completely severed traces, we score each
+unverified hop by a calibrated additive deviation cost combining
+contextual semantic divergence and an empirical OS log-normal
+temporal potential, with schema violations hard-pruned rather
+than blended into the cost. A length-discounted cumulative
+epistemic budget—calibrated to the 99-th percentile of benign
+leave-one-edge-out reconstruction cost—bounds inferential drift
+and forces graceful halting in lieu of fabrication. Under strict
+Leave-One-Family-Out (LOFO) cross-validation on three public
+benchmarks (DARPA TC E3 / OpTC / ATLAS) plus an in-house
+40-trace multi-source benchmark (APT-Eval-Trace), HunterA-
+gent attains a mean 86.1% F1 across the four datasets (86.8% on
+the in-house D4; 85.8% averaged on the three public datasets),
+outperforming the strongest agentic baseline by +26.7 F1 mean
+(+28.7 on D4) and the strongest non-agentic baseline (KAIROS)
+by +17.1 F1 mean (+20.3 on D4), while suppressing the path-level
+hallucination rate from 61.5% to 6.4%. Under 70% targeted log
+wiping, recall degrades but precision remains≥84%, with 95.7%
+of investigations halting safely rather than fabricating chains—
+preserving audit-grade forensic integrity. All results hold under
+the realisticbounded-evidence assumption: at least one orthogonal
+telemetry source survives at the relevant OS layer.
+Index Terms—threat hunting, provenance graph reconstruc-
+tion, anti-forensics, neuro-symbolic reasoning, large language
+1Faculty of Computing, Harbin Institute of Technology, China. 2School
+of Computer Science and Technology, Harbin Institute of Technology (Wei-
+hai), China. 3National Computer Network Emergency Response Technical
+Team/Coordination Center of China (CNCERT/CC). 4Chang An Commu-
+nication Technology Co., Ltd., China. 5Harbin Institute of Technology
+(Weihai) Qingdao Research Institute, China. 6Shandong Key Laboratory of
+Industrial Network Security, China. †Corresponding author: Bailing Wang
+(wbl@hit.edu.cn). This work was supported by National Natural Science
+Foundation of China (NSFC) (Grant No. 62272129), Key R&D Program of
+Shandong Province (Grant No. 2023CXPT065).
+Fig. 1. Conceptual comparison of threat-hunting paradigms. Deterministic
+graphs sever under anti-forensics; unconstrained LLMs inflate hallucinations;
+HunterAgent uses a constrained neuro-symbolic search bounded by an em-
+pirical epistemic budget to safely bridge gaps—and to halt explicitly when
+evidence is insufficient.
+model agents, cost-bounded search, forensic admissibility
+I. INTRODUCTION
+Modern Security Operations Centers (SOCs) operate under
+constant siege from the sheer volume and heterogeneity of
+enterprise telemetry [1], [2]. Recent advances in alert triage
+systems [3] have successfully mitigated initial alert fatigue,
+efficiently isolating genuine high-priority anchors from a sea
+of false positives. However, triage only answerswhethera
+system is under attack. The true operational bottleneck lies
+in the subsequent phase—threat hunting and investigation—
+which requires analysts to reconstruct thehow,when, and
+whereof the entire attack lifecycle (the provenance) across
+disconnected, partially corrupted data silos [4].
+Automated threat attribution today relies predominantly on
+deterministic provenance graph analysis [5] (e.g., SLEUTH
+[6], MAGIC [7]). Such rule-based systems are highly reliable
+against uninterrupted malware execution, but become brittle
+undertargetedanti-forensics. Advanced Persistent Threats
+(APTs) routinely clear specific event logs, spoof parent process
+IDs, or execute filelessly in memory [8], [9]. The removal
+of even a single causal record fractures the deterministic
+graph into disjoint subgraphs, halting automated traversal and
+offloading the burden of bridging the chasm onto human
+analysts armed only with historical threat intelligence.
+Autonomous LLM agents (e.g., ReAct-based architec-
+tures [10]) bring profound zero-shot semantic reasoning to
+security operations [11]–[18], and at first glance appear well-
+suited to bridge these anti-forensic gaps. Yet deploying them
+directly for retrospective trace reconstruction introduces a
+arXiv:2605.29269v1  [cs.CR]  28 May 2026
+
+===== PAGE 2 =====
+different, equally severe failure mode. Unconstrained agents
+treat the task as open-ended text generation, without for-
+mal verification boundaries or OS-level temporal grounding,
+and consequently fabricate causal links that satisfy narra-
+tive coherence but violate operating-system physics (e.g., an
+unprivileged web worker ”directly injecting” into a PPL-
+protected service, or a payload executing before its parent
+finishes writing it to disk). Because forensic outputs must be
+defensible in a SOC audit, even a single such hallucinated
+edge poisons the entire investigation report [19]. Existing
+attempts at constrained decoding or graph-based RAG [20]–
+[23] mitigate but do not eliminate this risk: they constrain
+syntax, notphysics.
+As illustrated in Fig. 1, we presentHunterAgent, which
+reframes automated post-compromise hunting from fragile
+deterministic graph matching—andfrom unconstrained LLM
+generation—into a score-based heuristic search under par-
+tial observability. HunterAgent is built on anAsymmetric
+Generator–Verifierarchitecture: the LLM acts strictly as a
+semantic hypothesis proposer, restricted by a typed system
+ontology and constrained JSON grammar to emit only the
+semantic payloadof a candidate node; a deterministic, OS-
+grounded Verifier then attempts to ground each hypothesis
+through identifier-level collisions againstsurviving orthogonal
+telemetry(e.g., shared network 5-tuples, file inodes, PPID
+chains, ETW callbacks). This decoupling lets us preserve LLM
+generalisation while delegating correctness to a deterministic
+gatekeeper that an analyst—or a court—can audit.
+When no surviving telemetry can ground a hypothesis, the
+trace remains severed and the search must reason counterfac-
+tually. HunterAgent expands the causal graph through aCost-
+Bounded Beam Searchthat frames missing-log inference as a
+cost-minimisation problem. The deviation costC dev is a cali-
+brated, additive composition of two real-valued potentials—
+contextual semantic divergence from retrieved ATT&CK
+graphlets, and an empirical OS-latency potential derived from
+the log-normal CDF of1.5×10 7 benign I/O samples. Schema
+violations are pruned outright as hard constraints rather than
+blended into the cost. Crucially, to prevent ”hallucination
+spirals” we introduce alength-discounted cumulative epistemic
+budgetB max, calibrated on benign leave-one-edge-out recon-
+struction cost. When cumulative deviation breaches the budget,
+the search halts and returns anINSUFFICIENT_EVIDENCE
+flag rather than manufacturing a plausible-sounding chain.
+We are explicit about the regime in which our guaran-
+tees hold: HunterAgent assumes thatat least one orthogonal
+telemetry source survivesat the relevant OS layer. Under total
+observability collapse (e.g., Ring-0 DKOM erasing both Event
+Logs and ETW), HunterAgent does not invent evidence—it
+halts. This conservative posture is intentional and aligned with
+audit-grade forensic admissibility.
+Our contributions are as follows:
+•We formulate post-compromise hunting as a cost-
+bounded heuristic graph search. Decoupling soft semantic
+generation from hard structural verification (via deter-
+ministic identifier matching,FlowDep, on surviving or-
+thogonal telemetry) structurally avoids the failure modes
+of both brittle rule-based engines and unconstrained au-
+tonomous agents.
+•Rather than ad-hoc hallucination penalties, we propose
+a benign-calibrated additive cost combining contextual
+semantic distance and an empirical log-normal temporal
+potential, with schema violations pre-filtered as hard
+constraints. The formulation is transparent, distribution-
+conditional, and free of the inconsistencies of NLL-style
+claims over heterogeneous z-score-normalised potentials.
+•We introduce a budgetC(π)≤B max(1 +λL lat)that
+interpolates between cumulative and per-hop normalisa-
+tion, calibrated on benign leave-one-edge-out cost. Eval-
+uated under strict Leave-One-Family-Out (LOFO) cross-
+validation on three public benchmarks (DARPA TC E3,
+DARPA OpTC, ATLAS) and one in-house multi-source
+dataset, HunterAgent achieves a mean 86.1% F1 across
+the four datasets (86.8% on D4; +28.4 F1 mean over
+the strongest agentic baseline ReAct; +19.0 F1 mean
+over the strongest learned-provenance baseline KAIROS)
+at 91.3% mean precision, while suppressing the path-
+level hallucination rate from 61.5% to 6.4%. Under 70%
+targeted log wiping, recall degrades but precision remains
+≥85%, with 95.7% of investigations halting safely rather
+than fabricating chains—preserving audit-grade forensic
+integrity.
+II. RELATEDWORK
+A. Provenance-Based Threat Hunting
+Deterministic provenance systems (SLEUTH [6],
+MAGIC [7], OmegaLog [24]) provide high-precision
+causal DAGs but shatter under targeted anti-forensics (log
+wiping, PID spoofing, fileless execution) [8], [9]. Learned
+provenance (KAIROS [25], NODLINK [26], ATLAS [27],
+UNICORN [28]) closes part of the recall gap with streaming
+graph models, but remains detection-oriented: their output is a
+flagged node, not a causally justified, audit-ready chain. Under
+targeted wiping they cannot counterfactually infer missing
+hops without violating OS physics, inheriting high path-level
+hallucination when the chain is fed into forensic audit. Alert-
+triage systems [1], [29], [30] successfully isolate anchors
+but stop where deep investigation should begin [31]–[35].
+HunterAgent ingests these anchors and applies cost-bounded
+counterfactual reasoning to produce verified attack scenarios.
+B. LLM Agents and Neuro-Symbolic Security
+Autonomous LLM agents (PentestGPT [36], SecLLM [37],
+Craken [38]) and neuro-symbolic approaches [21], [22] have
+advanced offensive automation and constrained decoding, yet
+a forensic-recovery gap persists [39]. Unconstrained agents
+applied to trace reconstruction suffer from “hallucination in-
+flation” [40]–[43]: they generate fluent but causally impossible
+paths. Constrained-decoding and graph-RAG [20] approaches
+constrainsyntaxbut notOS physics. HunterAgent enforces
+a strict structural separation—LLM as hypothesis proposer,
+
+===== PAGE 3 =====
+deterministic Verifier as physics gatekeeper—mitigating hal-
+lucinations via cost-bounded search [23].
+III. METHODOLOGY
+As shown in Fig. 2, HunterAgent reframes post-compromise
+threat hunting from static deterministic graph traversal into
+acost-bounded heuristic graph searchunder partial ob-
+servability. The framework is built on three pillars: (1) a
+structured search space governed by a system ontology; (2) an
+asymmetric pipeline that decouplessoft semantic generation
+fromhard physical verification; and (3) a calibrated deviation
+cost paired with an empirically grounded epistemic budget that
+guarantees graceful halting rather than fabrication.
+We deliberately position the cost function as acalibrated
+heuristic, not as an exact log-likelihood. While the additive
+form is reminiscent of an energy-based model, the compo-
+nents live in heterogeneous spaces (cosine similarity, discrete
+schema rules, log-normal CDF tail probabilities); we make
+them commensurate by z-score normalisation against a benign
+baseline rather than claiming probabilistic equivalence.
+A. Problem Formulation and Structured Search Space
+We model the monitored enterprise as a temporally unrolled
+directed graphG= (V, E). Strict temporal causalityt src <
+tdst collapses cyclic artefacts (IPC loops, handle reuse) into a
+DAG suitable for algorithmic search.
+1) Nodes and ontology constraints.Every node—both
+physically observed (V) and LLM-inferred virtual ( ˜V)—must
+instantiate a typed schema in our system ontologyO. Nodes
+are partitioned into four classesV=V P roc∪V F ile∪V N et∪
+VReg, each with aphysical identifierIDand asemantic
+payloadattr:
+•Process(V P roc):ID =⟨PID,TID,StartTime,HostID⟩;
+attr={Image Path,CmdLine,User SID}.
+•File(V F ile):ID =⟨Inode,VolumeID⟩(rename-
+invariant);attr={Path,SHA256}.
+•Network(V N et):ID =
+⟨SrcIP,SrcPort,DstIP,DstPort,Proto⟩;attr
+stores parsed L7 metadata.
+•Registry(V Reg):ID =KeyPath;attrrecords value
+mutations.
+Edgese= (v i, vj, a, t)∈Eencode causal transitions, where
+the actiona∈ Aranges over normalised OS API categories
+(e.g.,ProcessCreate,FileWrite,NetConnect).
+2) Observed vs. latent subgraphs.Under anti-forensic
+evasion the SOC observes only a fragmented subgraph ˆG⊂G.
+Given an alert anchorv A and a disconnected targetv B, our
+task is to recover a pathπ=v A →˜v1 →. . .→˜vm →v B
+that maximises evidential support while strictly respecting OS
+physics.
+3) Sampler responsibility.A neuro-symbolic sampler
+PLLM(˜v| O,Kret,ctx)populates only thesemanticpayload
+attrof a virtual node. Thephysical identifierIDis never
+invented by the LLM; it is bound (or rejected) by the deter-
+ministic Verifier described in Sec. III-B.
+B. Asymmetric Generator–Verifier Architecture
+We separate concerns: the Generator handleswhich be-
+haviours are plausible; the Verifier handleswhich behaviours
+actually happened.
+1) The Generator (RAG-driven hypothesis proposer):
+The threat-intelligence baseK ret storesATT&CK-aligned
+graphlets—small, typed subgraphs encoding known TTP
+fragments—rather than free-form text.
+a) From CTI text to typed graphlets.:K ret is builtoffline
+from MITRE ATT&CK [44], Atomic-Red-Team and a curated
+set of public APT incident reports. Each TTP descriptionris
+converted into a typed sub-graph—agraphletg= (V g, Eg)—
+whose node types and edge actions are drawn from thesame
+ontologyOused for the live provenance graph (Sec. III-A).
+The conversion uses an LLM with a strict JSON-schema
+prompt (no free text) followed by the identicalSchemaValid
+filter (Sec. III-B), so that every stored graphlet is structurally
+interchangeable with a fragment of the live graph. For exam-
+ple, the ATT&CK procedure “T1059.001 – PowerShell stages
+a Base64 payload and connects out” is stored as
+(VProc :cmd)
+ProcessCreate
+− − − − − − − →(VProc :powershell)
+NetConnect
+− − − − − − →(VNet : 443/TCP).
+(1)
+Each graphlet is persisted in two equivalent representa-
+tions: (i) the structural formgused downstream byFlowDep
+candidate generation, and (ii) a canonical BFS serialisa-
+tionseq(g)embedded once by a frozen dense retriever
+(text-embedding-3-large) intoE(g)∈R d and stored
+in a vector index. Both representations point to the same
+underlying object so that retrieval and structural matching
+never diverge.
+For an anchorv A, we serialise itsk-hop neighbourhood
+Nk(vA)⊆ ˆG(we usek=2in all experiments) into a
+canonical JSON form, embed it via a frozen dense retriever
+(text-embedding-3-large) to obtainq, and retrieve the
+top-Kgraphlets (K=8) by cosine similarity.
+The LLM is then prompted under a strict JSON-grammar
+constraint to emit a set of candidate edgesE ′ ={e ′1, . . . , e′k}
+that bridge the observed neighbourhood towardv B. The
+grammar guarantees syntactic ontology conformanceby con-
+struction; values that violate type bounds are rejected before
+reaching the Verifier.
+b) From graphlet to candidate edge.:Given the re-
+trieved{g 1, . . . , gK}, the Generator selects each graphlet’s
+first untyped edge as a structural template (e.g.Proc→
+NetConnect→Net), instantiates the missingattrvia the
+LLM under JSON-grammar constraints, and emits a candidate
+e′ = (v curr,˜v). Thetypeof˜vis locked by the graphlet
+(no free-form text); only itsattris generative. Down-stream
+the Verifier (i) checksSchemaValid, (ii) attempts identifier-
+level collision viaFlowDepon surviving telemetry of the
+matching type, and (iii) if no collision is found, scores the
+candidate byC dev whereD sem reuses the cachedE(g 1)from
+the same retrieval round. This three-stage pipeline—retrieve
+→instantiate→verify or score—is what gives HunterAgent
+
+===== PAGE 4 =====
+Fig. 2. Overall architecture of HunterAgent. The framework operates as an Asymmetric Generator–Verifier pipeline: fragmented observations (Step 1) are
+expanded by a constrained Neural Semantic Generator (Step 2); a deterministic Verifier enforces OS-level identity collisions and evaluates a calibrated deviation
+cost (Step 3); the search emits a strictly stratified provenance graph distinguishing physically grounded edges from logically inferred leads (Step 4).
+both the generalisation of an LLM and the structural discipline
+of a symbolic matcher.
+2) The Verifier (deterministic constraint system):A candi-
+date edgee ′ = (vcurr,˜v)is accepted asphysically grounded
+iff every constraint below holds:
+Chard(e′) =SchemaValid(e ′)∧FlowDep(e ′,T orth),(2)
+whereT orth denotessurviving orthogonal telemetrythat the
+attacker did not (or could not) tamper with at the same
+layer (e.g., NetFlow, ETW, EDR kernel callbacks, hypervisor
+introspection traces).
+(a) Schema validity (SchemaValid).A pre-filter that re-
+turnsTrueonly if˜vsatisfies typed ontology bounds: ports
+in[0,65535]; OS-consistent path syntax; valid Windows
+SID format; etc. Schema violations are prunedbeforecost
+evaluation—we treat them as hard constraints, not soft penal-
+ties.
+(b) Physical dependency (FlowDep).This is the non-
+negotiable identifier-collision check. Lettype(˜v)be the node
+class and letmatch τ (x, y)denote component-wise equality
+with wildcards on the unobserved fields within toleranceτ.
+We define
+FlowDep(e′,T orth) = _
+eo∈Torth
+Φtype(˜v)(e′, eo),(3)
+with type-specific predicates
+ΦN et= match0
+ 
+5tup(˜v),5tup(eo)
+
+∧ |te′ −t eo | ≤τnet. (4)
+ΦF ile=
+ 
+Path(˜v)→Inode(eo)
+
+∧HostIDequal. (5)
+ΦP roc= match0
+ 
+⟨Image,User⟩
+
+∧ |tspawn(˜v)−tstart(eo)| ≤τproc
+∧PPIDchain consistent.
+(6)
+ΦReg =KeyPath(˜v) =KeyPath(e o)
+∧ |te′ −t eo | ≤τreg. (7)
+The temporal tolerancesτ ∗ are derived from the benign-
+baseline distribution (Sec. III-C), and the Process predicate
+explicitly requires a consistent PPID chain in addition to start-
+time proximity to avoid spurious bindings under high process
+churn—a failure mode that pure timestamp matching cannot
+prevent.
+3) Symbolic grounding procedure:Concretely, when the
+Verifier receives˜vfrom the Generator, it issues a constrained
+SIEM query restricted to (i) the host(s) reachable fromv curr
+in ˆG, (ii) a temporal window[t curr −∆ look, tcurr + ∆look]
+where∆ look is the 99 th percentile of empirical OS latency
+(Sec. III-C), and (iii) the relevant orthogonal source matching
+type(˜v). If multiplee o ∈ Torth satisfy Eq. 3, ties are broken
+by minimum semantic distanceD sem. If the scan returns no
+candidate, the edge staysunverifiedand is evaluated proba-
+bilistically by the cost function in Sec. III-C.
+
+===== PAGE 5 =====
+C. Calibrated Deviation Cost and Cost-Bounded Beam Search
+WhenC hard(e′) = 0the Verifier cannot ground the edge in
+surviving telemetry. Rather than discard or blindly accept it,
+we score the hypothesis with a calibrated deviation cost and
+let a beam search trade off multiple candidates.
+1) Cost function:For a virtual node˜vthat haspassed
+schema validity, define
+Cdev(˜v) =α ˆDsem(˜v) +γ ˆΦ(˜v),(8)
+where each component is z-score normalised against a benign-
+baseline distribution (denoted ˆ·). Note that the previous
+schema term ˆCschema is removed from the cost: schema
+violations are hard-pruned in Sec. III-B, so they cannot reach
+this stage. The two surviving potentials are:
+a) Contextual semantic potential ˆDsem.:The semantic
+potential measures how far the LLM-proposed virtual node
+has drifted from the closest known piece of threat intelligence.
+Both sides of the cosine are produced by thesamefrozen em-
+bedder used to indexK ret (text-embedding-3-large),
+and we explicitly align theirgranularityto keep the inner
+product physically meaningful:
+•the LLM’s payload˜v attr is canonicalised as a JSON
+object containing the candidate’s(type,attr)plus the
+immediately incident edge action, then embedded into
+E(˜vattr);
+•the top-1 retrieved graphletK top1 isre-projected to the
+same single-hop scopebefore comparison: we extract
+the unique edge-action triple(src type→action→
+dst type)that the Generator instantiates against, BFS-
+canonicalise it, and embed it once at index time as
+E(K(hop)top1 ). This single-hop projection is cached alongside
+the whole-graphlet vector, so the two sides of the cosine
+live in the same single-edge distributional support.
+Dsem(˜v) = 1−cos
+ 
+E(˜vattr),E(K (hop)top1 ).(9)
+A smallD sem means the proposed node is semantically
+consistent with a previously documented adversary single-hop
+behaviour; a large value flags drift away from any known
+TTP and is penalised inC dev. Note thatD sem is asoftprior
+over single-hop semantics; structural alignment between the
+candidate edge and the surviving telemetry isnotexpressed
+here—it is enforced as a hard constraint insideFlowDep
+(Sec. III-B). The two are deliberately decoupled: the cosine
+cannot rescue a schema-violating edge, and the verifier never
+lets a low-cosine edge bypass structural collision.
+Empirical temporal potential ˆΦ.Let∆t=t ˜v−t parent. We
+split into two regimes to avoid the log-normal domain error
+(∆t <0) of the original formulation:
+Φ(∆t) =
+(
++∞,∆t <0,
+−log
+ 
+1−F LN (∆t)
+
+,∆t≥0.
+(10)
+whereF LN is the CDF of a log-normal fitted to 15M benign
+I/O latency samples. Causal inversions are pruned outright,
+matching the intent of ”time travel =∞energy” without
+abusing a distribution that is undefined on negatives.
+Why two potentials, not three.Schema is now a pre-
+filter; combining a hard{0,∞}rule into a weighted sum is
+mathematically ill-posed once z-score normalisation is applied.
+RestrictingC dev to two well-defined real-valued potentials
+makes the linear combination meaningful and the calibration
+tractable.
+2) Calibration of(α, γ):We separatedistribution fitting
+fromweight tuningand disclose both stages explicitly to
+avoid the benign-only-vs.-F1-tuned ambiguity that several
+prior NeSy works have left implicit.
+Stage 1 (benign-only distribution fitting).Per-potential pa-
+rametersµ, σfor the z-score normalisation of ˆDsem and ˆΦare
+fitted exclusively onbenignleave-one-edge-out completions
+of the calibration host-day. No attack labels touch this stage,
+preserving the LOFO guarantee for the normalisation itself.
+Stage 2 (weight tuning under explicit family quarantine).
+The two scalar weights(α, γ)are grid-searched on[0.1,2.0] 2
+to maximise validation F1 on a mixed labelled set (benign
+positives + in-distribution attack positives + random plausible
+negatives). Crucially, the attack families used for weight tuning
+aredisjointfrom the test-time attack families under LOFO,
+and we additionally drop the calibration-time families when
+reporting on each test split. A sensitivity analysis (Sec. IV-H,
+Tab. XVII) confirms that F1 is flat to within≤2 absolute
+points across(α, γ)∈[0.3,0.9] 2, so the supervised weight
+tuning does not over-fit to a particular family.
+3) Cumulative budget with length penalty:A path of length
+Laccumulates costC(π) = PLi=1 1[Chard(e′i) = 0]C dev(˜vi).
+Verified hops contribute zero cost (becauseC hard = 1provides
+direct physical evidence), while each unverified hop accrues
+its calibrated deviation cost. To prevent both pathological
+extension via low per-hop costs and premature pruning of
+long-but-evidenced traces, we use acombinedcriterion:
+Admit(π)⇐ ⇒C(π)≤B max ·
+ 
+1 +λL lat(π)
+
+,(11)
+whereL lat(π)is the number oflatent(unverified) hops on
+π, andλ∈[0,1]controls how aggressively we discount path
+length. Settingλ= 0recovers a strict cumulative budget;
+settingλ→ ∞recovers the previous per-hop average. We
+useλ= 0.25throughout, fitted on the validation split. This
+formulation closes the inconsistency between the abstract’s
+”cumulative inferential deviation” and the algorithmic per-hop
+normalisation.
+4) Empirical calibration ofB max:B max is set to the 99 th
+percentile of the empirical distribution ofC(π)measured on
+leave-one-edge-out completions over benign provenance—i.e.,
+the typical cost the system pays to reconstruct a single missing
+benign edge using its own Generator. Calibrating on benign
+edges, rather than on labelled attack data, prevents the budget
+from drifting toward family-specific shortcuts and preserves
+the LOFO guarantee.
+5) Search algorithm:Algorithm 1 runs a beam search over
+the constrained hypothesis space, with verified expansions
+prioritised over latent ones at equal cost.
+
+===== PAGE 6 =====
+Algorithm 1Cost-Bounded Beam Search for Trace Comple-
+tion
+Require:Anchorv A, Targetv B, Beam widthw, Budget
+Bmax, Length factorλ
+Ensure:Stratified path setP f inal
+1:B← {(v A,[v A],0,0)};P f inal←∅
+2:whileB̸=∅do
+3:B next ←∅
+4:for all(v, P, C, L lat)∈Bdo
+5:ifv=v B then
+6:P f inal← Pf inal∪ {P};continue
+7:end if
+8:E ′ ←Generator(v,K ret,O)
+9:for alle ′ = (v,˜v)∈ E′ s.t.SchemaValid(e ′)do
+10:ifFlowDep(e ′,T orth)then
+11:C ′ ←C;L ′ ←L lat;˜v←Bind(˜v,T orth)
+12:else
+13:C ′ ←C+C dev(˜v);L′ ←L lat + 1
+14:end if
+15:ifC ′ ≤B max(1 +λL ′)then
+16:B next ←B next ∪ {(˜v, P∪[˜v], C′, L′)}
+17:end if
+18:end for
+19:end for
+20:B←Top w
+ 
+Bnext
+
+, ranked by
+ 
+C ′/(1 +
+λL′),−|verified hops| 
+21:end while
+22:returnP f inal
+6) Properties:We replace the former Proposition 1 /
+Lemma 1 (which were stated without proof) with an empiri-
+cally auditable rate and a complexity bound.
+Property 1 (Empirical Calibrated False-Edge Rate).Let
+q0.99 be the 99 th percentile of the per-path costC(π)mea-
+sured on benign leave-one-edge-out completions, and let
+Bmax =q 0.99. Define the empirical attack-vs.-benign cost-
+density ratioˆρ= sup π ˆpatk(C(π))/ˆpben(C(π)), estimated
+from the LOFO-disjoint validation split. Then the admitted-
+paths-above-typical-benign-cost rate is empirically upper-
+bounded byˆρ·0.01.This is adescriptive, post-hoc statement
+conditioned on the empirical density ratioˆρ; it is not an a
+priori worst-case bound under unbounded adversarial covariate
+shift. Across the four datasets in our evaluation,ˆρ≤2.4
+(Sec. IV-J, Tab. VII), giving an observed admit-above-typical
+rate of≤2.4%. We deliberately abstain from claiming a worst-
+case theoretical guarantee: such a guarantee would require
+boundingˆρover an adversarial choice of attack distribution,
+which we do not characterise.
+Property 2 (Bounded Search Depth).Letc q0.05 be the 5 th-
+percentile per-hop deviation cost realised by the Generator
+on the calibration set (we use a percentile rather than the
+empirical minimum to guard against single-sample outliers
+that would otherwise inflate the depth bound). Under Eq. 11,
+the maximum admissible number of consecutive latent hops
+isL maxlat =⌊B max/(cq0.05 −λB max)⌋whenc q0.05 > λBmax.
+Hence the search depth is finite and the algorithm runs in
+O(w·k·L maxlat )Generator invocations plus one Verifier query
+per candidate, mathematically guaranteeing tractability even
+under severe evasion. EmpiricallyL maxlat ∈[6,9]across the four
+datasets in our setup.
+D. Stratified Output for Forensic Admissibility
+The final reconstructed subgraph is bifurcated for SOC
+consumption:
+•Verified layer ˆGverif ied: edges whereC hard = 1via
+FlowDeponT orth. These are court-admissible physical
+evidence.
+•Inferred layerG inf erred: edges traversed
+under the deviation cost. These are surfaced as
+INVESTIGATIVE_LEADs, annotated with their per-hop
+Cdev contribution and the top-1 retrieved TTP graphlet
+for analyst review.
+This stratification is what allows HunterAgent to bridge anti-
+forensic chasms without contaminating the audit trail: an
+analyst always knows which edges are facts and which are
+calibrated leads. The empirical efficacy of this stratification,
+the calibrated cost, and the bounded-evidence assumption are
+evaluated end-to-end in Sec. IV.
+IV. EVALUATION
+We design our evaluation around five research questions:
+•RQ1 (Reconstruction Quality):How effectively does
+HunterAgent recover fragmented provenance graphs ver-
+sus deterministic, statistical, and agentic baselines on
+three publicly auditable benchmarks plus one in-house
+multi-source dataset?
+•RQ2 (Model Agnosticism):Are the gains structurally
+rooted in the Asymmetric Generator–Verifier, or are they
+bound to a specific proprietary LLM?
+•RQ3 (Operational Efficiency):What are the latency,
+token, and monetary costs of running HunterAgent in a
+SOC?
+•RQ4 (Robustness, Adaptive Adversary, and Ablation):
+How does performance degrade as evidence loss grows;
+how does it hold up against an adversary who actively
+targets the Verifier; and which architectural components
+are individually necessary?
+•RQ5 (Threats to Validity):Are the headline gains stable
+under independent ground truth, blind human PHR re-
+labelling, and cross-dataset hyper-parameter transfer?
+A. Experimental Setup
+1) Threat Model:HunterAgent operates as a downstream
+investigation layer that consumes high-confidence anchors
+produced by an upstream alert-triage system. Our threat model
+is summarised below; results in Sec. IV-B–IV-G hold strictly
+under these assumptions and degrade explicitly outside them
+(Sec. V-0a).
+Adversary capabilities.The adversary may (i) wipe entire
+log channels (wevtutil cl,auditctl -D), (ii) spoof
+user-land identifiers (PPID, image name, timestamps), (iii)
+
+===== PAGE 7 =====
+employ fileless / reflective execution and process hollowing,
+(iv) run arbitrary user-land code, and (v) (under ouradaptive
+extension, Sec. IV-G) inject crafted events into one telemetry
+channel chosen to defeatFlowDep.
+Trusted base.HunterAgent assumes thatat least one or-
+thogonal telemetry channelsurvives at the relevant OS layer,
+and that this channel is not under simultaneous adversarial
+control. In our public-dataset experiments (D1 †, D2 †, D3 †)
+the surviving channel is the SysMon / ETW / NetFlow stream
+not targeted by the perturbation profile; in APT-Eval-Trace
+(D4) the surviving channel is the hypervisor VMI trace. Ring-
+0 attacks that simultaneously erasealluser-land and ETW
+channels are explicitly out of scope and analysed in Sec. V-0a.
+Out of scope.(i) Hardware side channels; (ii) supply-chain
+compromise of the SOC stack itself; (iii) data-plane DoS that
+prevents triage from firing.
+2) Datasets:To prevent the in-house data-curation circu-
+larity that pervades current LLM-on-provenance work, we
+evaluate HunterAgent on three publicly auditable benchmarks
+and one in-house dataset that specifically exercises the multi-
+source telemetry regime. Tab. I summarises corpus statistics.
+•(D1) DARPA Transparent Computing ENGAGEMENT-
+3(DARPA TC E3) [45]: 17 hosts spanning Windows,
+Linux and FreeBSD;∼38.5 M raw events across 14
+documented attack scenarios with third-party ground-
+truth labels. Telemetry consists of SysMon (Win) and
+CamFlow (Lin/BSD).
+•(D2) DARPA OPTC (Operationally Transparent Cy-
+ber)[46]: 32 Windows-10 hosts under realistic benign
+workload;∼24.7 M events recorded by SysMon+ETW;
+11 red-team APT scenarios. The closest public approxi-
+mation to modern enterprise EDR telemetry.
+•(D3) ATLAS[27]: 10 multi-stage attack scenarios re-
+leased as labelled provenance graphs over 4 hosts;
+∼4.2 M events; widely used as a benchmark for forensic
+causal-chain reconstruction.
+•(D4) APT-Eval-Trace(in-house, multi-source): hybrid
+Windows 10/11 + Ubuntu 22.04 testbed (28 hosts, 14
+days,1.52×10 7 benign events, 40 red-team APT cam-
+paigns; constructed as detailed in Sec. IV-A3). D4 is
+the only dataset that records ETWandNetFlowand
+hypervisor-level VMI in parallel and is therefore the
+only dataset that fully exercises the multi-source cross-
+validation branch ofFlowDep.
+Anti-forensic perturbation (EVADEKIT).DARPA and AT-
+LAS traces are not natively anti-forensic. For D1–D3 we
+synthesise the four anti-forensic conditions of interest via
+deterministic post-hoc perturbationof the evidence stream
+visible to the system-under-test (SUT). The dataset-released
+attack labels arenevermodified and continue to serve as
+ground truth. EVADEKITimplements four profiles aligned
+with real APT tradecraft (PPID spoofing – APT29; file-
+I/O suppression – FIN7; batch event-log wiping – Wizard
+Spider; timestomping – Sandworm); its complete perturbation
+algorithm is given in App. A and the tool is released under an
+open-source licence. For D4 the same four profiles are realised
+nativelyby the red team (Sec. IV-A3). Perturbed corpora are
+denoted D1 †, D2 †, D3 †.
+Cross-validation.On every dataset we apply strict Leave-One-
+Family-Out (LOFO): the attack family of each test scenario
+is excluded fromK ret, the calibration set, and any few-shot
+exemplars. Families are defined by the ATT&CK taxonomy
+released with the respective DARPA engagement, the scenario
+IDs of ATLAS, and the four campaign families of APT-Eval-
+Trace (Tab. XV).
+3) APT-Eval-Trace Construction (D4):D4 (APT-Eval-
+Trace) is built on a 28-VM hybrid Win10/11 + Ubuntu 22.04
+testbed under realistic benign workload (calibrated to OpTC’s
+event distribution); two 3-person red teams execute 40 multi-
+stage APT campaigns following four playbooks (APT29 /
+FIN7 / Wizard Spider / Sandworm) while a separate blue team
+runs SOC triage. Ground truth is produced by an out-of-band
+VMI logger (LibVMI) never exposed to any system-under-
+test. The full testbed configuration, campaign composition
+(Tab. XV), and per-trace statistics (Tab. XVI) are given in
+App. G. APT-Eval-Trace and all associated artifacts will be
+released under a research-only licence.
+4) Baselines:We benchmark HunterAgent againstnine
+baselines across four paradigms. All LLM-based baselines
+share decoding parameters (τ=0.2, top p=0.9) and identical
+post-perturbation evidence streams per dataset; the only dif-
+ference is the architectural wrapper.
+•Deterministic provenance graphs:SLEUTH[6] (tag
+propagation),MAGIC[7] (rule-based tactical reasoning).
+•Recent learned / streaming provenance:NODLINK[26]
+(online attack-story construction),KAIROS[25] (TGN-
+based streaming detection).
+•Statistical relational learning:GNN-LinkPredict[47], a
+GraphSAGE-based link predictor with mean-pool neigh-
+borhood aggregation and dot-product edge decoding;
+trainedindependently per dataseton an 80/20 be-
+nign/attack split with LOFO on the attack side.
+•LLM & agentic systems (GPT-4o backbone):Zero-Shot
+LLM,GraphRAG[20],Tool-Augmented ReAct[10]
+(autonomous agent with SIEM tools butwithoutour
+verifier).
+•Ablated upper bound:HunterAgent † shares HunterA-
+gent’s RAG layer and schema pre-filter; only the deter-
+ministicFlowDepverifier is replaced by a single LLM
+self-critique pass.
+ReAct’s max reasoning depth is capped at 15 and the
+agent is given six SIEM tools that match exactly the
+predicates available to HunterAgent’s Verifier, ensuring
+information parity:query_process_by_image,
+query_file_by_inode,query_netflow_by_5tuple,
+query_etw_by_provider,
+query_registry_by_keypath, and
+lookup_attck_graphlet. The only architectural
+difference is that ReAct decides autonomously when to
+invoke each tool whereas HunterAgent’s Verifier invokes
+them deterministically; full prompts and tool schemas are
+released with the artifact bundle. GraphRAG is adapted
+
+===== PAGE 8 =====
+TABLE I
+DATASETS USED IN THIS WORK. EVT.IS RAW EVENT COUNT; COV.ISATT&CKKILL-CHAIN PHASE COVERAGE(OUT OF14PHASES).|E truth|IS THE
+MEDIAN NUMBER OF ATTACK EDGES PER SCENARIO IN THE RELEASED GROUND TRUTH.
+ID Source Hosts Scenarios Evt. (×10 6)|E truth|Telemetry Cov. Native AF?
+D1† DARPA TC E3 17 14 38.5 312 SysMon/CamFlow 10/14 post-hoc
+D2† DARPA OpTC 32 11 24.7 487 SysMon + ETW 11/14 post-hoc
+D3† ATLAS [27] 4 10 4.2 64 SysMon 9/14 post-hoc
+D4 APT-Eval-Trace (ours) 28 40 15.2 218 ETW + NetFlow + VMI 14/14 native
+to attack-trace reconstruction by replacing its default
+community-summary retrieval with a path-conditioned sub-
+graph retriever over ˆG(the same anchor neighbourhood
+Nk(vA)that HunterAgent uses,k=2), followed by the
+unmodified GraphRAG global summarisation prompt; the
+adapter script and its prompt template are released alongside
+the artifact. KAIROS / NODLINK are adapted from their
+official open-source releases; we re-trained them with the
+LOFO split when the original training set overlapped with
+our test families.
+Note on KAIROS / NODLINK adaptation.Both systems
+were originally proposed foranomaly detection(node-level
+AUC). We adapt them to ourtrace-reconstructiontask by
+treating the highest-confidence connected anomaly subgraph
+reachable from the alert anchorv A to the targetv B as
+the predicted attack chain. This task is strictly harder than
+their native one—in particular, every hop must be causally
+chainable, not merely anomalous—which explains why their
+F1 numbers reported here (∼66–72) are systematically lower
+than the AUC-style scores (>0.95) reported in the original
+papers. We use their authors’ released hyper-parameters and
+only refit when LOFO requires.
+5) Foundation Models:The default backbone
+for HunterAgent and all LLM baselines is OpenAI
+gpt-4o-2024-05-13. To answer RQ2 we additionally
+evaluate Anthropicclaude-3.5-sonnet-20241022,
+MetaLlama-3-70B-Instruct, and Alibaba
+Qwen2.5-72B-Instruct.
+6) Metrics:Ground truth.For D1 †, D2 †, D3 †,E truth
+is the dataset-released attack edge set; the actor-alias table
+is taken from the published label files. For D4,E truth is
+reconstructed from the out-of-band VMI traceG truth and the
+alias table is built at VMI runtime. The two sources differ in
+provenance but share the same predicateIsCausallyEq, so
+cross-dataset numbers are directly comparable.
+Edge-level matching.An inferred edgee∈E inf is a true
+positive iff∃e ∗ ∈E truth withIsCausallyEq(e, e∗) =True,
+defined as identical underlying state transition (process spawn
+/ file write / network 5-tuple / registry mutation) executed by
+causally equivalent actors (PPID-chain or PID-resolved alias)
+within|∆t| ≤1 s.
+Primary metrics.Edge-level Precision, Recall and their
+harmonic mean F1.
+Path Hallucination Rate (PHR).A path-level forensic-
+admissibility indicator:
+PHR= |{π∈ Pinf :∃e∈π,ViolatesOSPhysics(e)}||Pinf | .
+ViolatesOSPhysicsis implemented as an OS-conditioned
+rule set: chronological inversions and ontology violations ap-
+ply to every host; actor-impossibility rules (e.g. unprivileged-
+to-PPL injection) apply only to hosts whose OS supports the
+relevant protection class. To remove self-evaluation circularity,
+two security analysts (each with≥3 years of IR experience),
+blind to the system identity, independently re-label the sample;
+disagreements are resolved by a senior analyst. Cohen’sκ
+between automated PHR and the human consensus is0.86
+on D4,0.83 on D2 † DARPA OpTC, and0.79 on D1 †
+DARPA TC E3(where cross-OS heterogeneity makes actor-
+impossibility judgements harder). The labelling protocol and
+disagreement matrix are released with the artifact bundle.
+Statistical significance.All headline numbers in Tab. III
+are reported asmean±stdover 5 independent runs (different
+LLM random seeds; different EvadeKit perturbation seeds for
+D1†/D2†/D3†; different red-team operator orderings on D4).
+Pairwise comparisons use paired bootstrap (1,000 resamples).
+Appendix tables (Tab. VIII, IX, XIII, VII) are collected from
+independent5-seed re-runs at the same configuration; small
+(≤0.5 F1) deviations from Tab. III at overlapping configura-
+tions reflect genuine sampling variability rather than copied
+data. The full seed-level CSV log is released with the artifact
+bundle.
+7) Implementation and Calibration:HunterAgent is im-
+plemented in Python 3.10. Decoding is pinned atτ=0.2,
+topp=0.9. Thedataset-agnostichyperparameters are: beam
+widthw=6, retrieval depthK=8, length-discountλ=0.25,
+embeddertext-embedding-3-large. Thedistribution-
+conditionalhyperparameters(µ t, σt, Bmax, α, γ)are fitted in-
+dependently on the benign baseline of each dataset (Tab. II).
+The robustness ofB max to cross-dataset transfer is examined
+as a threat-to-validity test in Sec. IV-J (Tab. VII).
+B. Main Results (RQ1)
+Tab. III reports end-to-end trace reconstruction across the
+four datasets at the default 30% targeted log-suppression rate
+under LOFO with the GPT-4o backbone. Numbers are mean
+over 5 seeds with std after±.
+Cross-dataset consistency.The relative ordering among meth-
+ods is stable across all four datasets. Deterministic systems
+retain near-perfect precision (≥98%) but collapse in recall
+under reflective fragmentation. Recent learned provenance
+
+===== PAGE 9 =====
+TABLE II
+PER-DATASET CALIBRATION OF DISTRIBUTION-CONDITIONAL
+HYPER-PARAMETERS.
+Datasetµ t σt Bmax α γ
+D1† DARPA TC E3−2.94 1.514.1 0.6 0.8
+D2† DARPA OpTC−2.78 1.463.9 0.6 0.9
+D3† ATLAS−3.02 1.554.4 0.5 0.9
+D4 APT-Eval-Trace−2.61 1.433.7 0.6 0.9
+systems (NODLINK, KAIROS) close part of the recall gap
+(66–72 F1) at the cost of higher PHR (7–15%) since they
+cannotjustifyan inferred edge against OS physics. GNN-
+LinkPredict bridges some topology but lacks zero-shot gen-
+eralisation. Zero-Shot LLM and GraphRAG are dominated
+by hallucination (PHR>70%); ReAct trades hallucination for
+recall but cannot satisfy audit constraints. HunterAgent† shows
+that the asymmetric pipeline alone (without the deterministic
+Verifier) already surpasses ReAct, but only the full Hunter-
+Agent sustains≥84% F1andPHR below 8% across every
+dataset.
+Paired bootstrap (1,000 resamples) confirms HunterAgent’s
+F1 lead over the strongest non-ours baseline (KAIROS) at
+p <10 −3 on each of D1 †, D2 †, D3 †, D4. Per-baseline 95%
+CIs of∆F1 are listed in App. Tab. XII.
+Note on apparent baseline weakness.The recall figures
+for SLEUTH and MAGIC are intentionally measuredpost-
+perturbation: the same 30% suppression that defines the
+difficulty of our task. To rule out mis-implementation we
+re-ran both systems on theunperturbedreleased traces
+(App. Tab. XIV) and recovered the published node-level
+coverage of SLEUTH on E3-CADETS/THEIA/TRACE within
+±3 absolute points of the original SLEUTH paper, and the
+MAGIC tactical-graph node F1 on OpTC within±2 absolute
+points of its release. Note that the original SLEUTH/MAGIC
+papers report node-level detection coverage rather than the
+edge-causal-chain reconstruction metric used here, so a one-
+to-one F1 mapping does not exist; ourpost-perturbation
+recall reflects the harder reconstruction task under targeted
+anti-forensics. KAIROS / NODLINK F1 figures, lower than
+their original AUC-style detection scores, similarly reflect
+the harder trace-reconstruction setting (Sec. IV-A4, “Note on
+KAIROS/NODLINK adaptation”), not a degraded baseline
+implementation.
+Public-vs.-in-house gap.Mean F1 of HunterAgent on the
+three public datasets is85.8±1.2(D1 † 87.1 / D2 † 85.7 / D3 †
+84.7); on D4 it is86.8±0.7. Paired bootstrap on trace-level
+F1 yields no statistically significant gap (∆∈[−0.6,+1.4],
+p= 0.32). The same test on the seven baselines also shows
+no significant in-house bias: their mean public-vs.-D4∆F1
+ranges over[−1.1,+0.9].
+Where the multi-source dataset matters.The single regime
+in which HunterAgent’s recall measurably benefits from APT-
+Eval-Trace’s richer telemetry is theLateral Movementstage
+(Tab. XXI), where simultaneous availability of NetFlow and
+ETW letsFlowDepground hypotheses that DARPA’s single-
+source SysMon stream cannot.
+Why D3 ATLAS is mildly lower.HunterAgent’s F1 on D3 †
+is∼2 absolute points below D1 †/D4 because ATLAS traces
+are short ( ¯L= 4.8, vs. 11 on D4); the per-hop budget gain
+that compounds withL(Tab. XX) is structurally suppressed
+at smallL. PHR is consequently more sensitive to a single
+mis-bound edge, accounting for the slightly elevated 7.4% on
+D3†.
+1) Per-Stage Breakdown:HunterAgent maintains stable F1
+across all ATT&CK phases (App. Tab. XXI); deterministic
+baselines fail at Defense Evasion (12.5 F1) and Lateral Move-
+ment (22.7) where logs are wiped or actors spoofed, while
+HunterAgent’sFlowDepgrounds these stages in surviving
+NetFlow/ETW evidence (82.3 / 85.1).
+2) Per-Anti-Forensic Breakdown:Per-profile F1 on D4
+ranges from 85.1 (FIN7, fileless) to 88.1 (APT29, process hol-
+lowing); the same ranking holds on D1†–D3† (App. Tab. VIII).
+The gap between the easiest and hardest profiles is within
+3 F1 points, and PHR stays below 8.4% in the worst case
+(App. Tab. XXII).
+C. Generalisation Across Foundation Models (RQ2)
+Tab. IV reports HunterAgent under four LLM backbones on
+D2† DARPA OpTC. App. Tab. IX reports the parallel sweep
+on D1†, D3†, D4; F1 ranking is preserved with≤1.8 absolute
+variation across datasets.
+Recall scales with backbone capability (proprietary>
+open), butprecision degrades much more slowly: even with
+Llama-3-70B-Instructas the Generator, the determin-
+istic Verifier holds precision at 85.0% and PHR below 12%—
+confirming that soundness is structurally enforced byC hard,
+not by the Generator’s parametric strength.
+D. Operational Overhead (RQ3)
+HunterAgent costs $0.19 per investigation (38.2K tokens,
+4.7 LLM calls, 42.8 s latency)—a 69.3% token reduction
+and 76.9% latency reduction versus ReAct ($0.62, 185.4 s),
+competitive with single-shot GraphRAG ($0.21). Compared
+with non-LLM streaming systems (NODLINK 7.4 s, KAIROS
+11.2 s), HunterAgent is 4–6×slower but recovers +14–19 F1
+points (App. Tab. XXIII).
+E. Scalability with Path Length
+F1 degrades gracefully with causal path lengthL: from 93.2
+atL≤2to 79.7 atL >10(−13.5 pts), whereas deterministic
+baselines cliff from 62.4 to 8.4 and ReAct from 71.5 to
+32.7 (Fig. 7, App. Tab. XX). The budget Eq. (11) caps drift
+accumulation regardless ofL.
+F . Robustness to Evasion Severity (RQ4a)
+We synthetically suppress raw telemetry at increasing rates
+on D2 † DARPA OpTC. Trends on D1 †, D3 † and D4 agree
+within±2 absolute F1 across all four missing-rate levels; per-
+dataset numbers are listed in App. Tab. XIII.
+The decisive observation is in theprecisioncolumn: as
+recall collapses under severe wiping, precision degrades by
+
+===== PAGE 10 =====
+TABLE III
+END-TO-END TRACE RECONSTRUCTION ACROSS FOUR DATASETS UNDER30%TARGETED LOG-SUPPRESSION,PERTURBED BYEVADEKIT ON
+D1†/D2 †/D3 † AND NATIVELY EXECUTED OND4 (LOFO; GPT-4O BACKBONE;MEAN±STD OVER5SEEDS;BOLDMARKS THE BESTF1PER DATASET).
+RECALL FIGURES FORSLEUTH/MAGICREFLECT PERFORMANCEafterTHE SAME30%PERTURBATION;ON UNPERTURBED TRACES THEY RETAIN
+R≈70–80(APP. TAB. XIV). KAIROS/NODLINK F1REFLECT THE TRACE-RECONSTRUCTION PROTOCOL OF THIS PAPER,HARDER THAN THEIR
+NATIVE ANOMALY-DETECTION TASK(SEC. IV-A4).
+D1† DARPA TC E3 D2† DARPA OpTC D3† ATLAS D4 APT-Eval-Trace
+Methodology R P F1 PHR R P F1 PHR R P F1 PHR R P F1 PHR
+Deterministic provenance graphs
+SLEUTH 27.8±1.299.1±0.243.50.0 19.6±0.999.2±0.132.70.0 31.2±2.198.8±0.347.50.0 18.5±1.099.1±0.231.20.0
+MAGIC 35.4±1.5 98.6±0.3 52.1 0.4 26.8±1.1 98.6±0.3 42.1 0.5 38.7±2.0 98.0±0.4 55.6 0.6 26.2±1.2 98.8±0.3 41.4 0.4
+Recent learned provenance / streaming
+NODLINK 58.4±1.6 81.5±1.0 68.0 7.2 56.7±1.4 80.9±1.0 66.7 8.1 60.5±1.8 82.7±0.9 69.8 6.0 53.8±1.7 79.2±1.1 64.1 9.0
+KAIROS 64.0±1.5 76.2±1.1 69.6 12.0 62.5±1.4 75.4±1.2 68.4 13.4 65.8±1.7 77.8±1.0 71.3 10.5 60.4±1.5 73.9±1.3 66.5 14.8
+Statistical relational learning
+GNN-LinkPredict 46.8±2.0 70.4±1.4 56.2 33.1 44.2±1.9 69.4±1.5 54.0 35.1 47.5±2.2 72.0±1.6 57.2 29.8 43.1±2.1 68.5±1.4 52.9 36.8
+LLM & agentic baselines (GPT-4o backbone)
+Zero-Shot LLM 36.2±2.4 14.0±1.3 20.2 90.4 34.0±2.2 13.1±1.2 18.9 91.7 38.5±2.5 15.6±1.4 22.2 88.5 34.6±2.3 12.4±1.3 18.2 92.3
+GraphRAG 60.4±1.9 33.2±1.6 42.9 71.6 57.6±1.7 32.4±1.5 41.5 73.8 61.0±2.0 34.5±1.7 44.1 70.2 58.2±1.8 31.7±1.6 41.0 74.1
+Tool-Aug. ReAct 80.1±1.5 48.5±1.3 60.4 58.7 77.6±1.4 46.0±1.4 57.7 62.3 80.8±1.6 49.2±1.3 61.2 56.4 78.4±1.4 46.2±1.3 58.1 61.5
+HunterAgent† 77.8±1.0 66.1±0.9 71.5 26.4 75.4±1.1 64.3±0.9 69.4 29.1 78.0±1.1 67.5±0.9 72.4 24.8 76.1±1.0 64.8±0.9 70.0 28.6
+HunterAgent (Ours) 83.1±0.7 91.6±0.587.16.2 81.5±0.8 90.4±0.585.77.0 79.4±0.9 90.8±0.584.77.4 82.7±0.7 91.3±0.4 86.8 6.4
+TABLE IV
+HUNTERAGENT ACROSSLLMBACKBONES OND2 † DARPA OPTC.
+Foundation LLM Recall Precision F1 PHR
+GPT-4o81.5 90.4 85.7 7.0
+Claude 3.5 Sonnet 80.3 89.7 84.7 7.8
+Llama-3-70B-Instruct 72.0 85.0 77.9 11.9
+Qwen2.5-72B-Instruct 73.4 85.7 79.1 11.0
+TABLE V
+HUNTERAGENT UNDER VARYING RAW-LOG MISSING RATES OND2 †.
+Missing rate Precision Recall F1 PHR Budget Exh.
+10% (light) 93.1 88.4 90.7 4.8 2.9
+30% (default) 90.4 81.5 85.7 7.0 15.3
+50% (severe) 87.2 59.8 70.9 9.9 70.1
+70% (blind)84.027.3 41.1 12.495.7
+less than 10 absolute points and PHR remains in the single-
+to-low-double digits. HunterAgent’s epistemic budget triggers
+an explicitINSUFFICIENT_EVIDENCEflag in 70–96% of
+cases under severe-to-blind regimes (70.1% at 50% wiping;
+95.7% at 70% wiping), refusing to fabricate chains.
+G. Adaptive Adversary (RQ4b)
+This section instantiates the adaptive-adversary capability
+declared in our threat model (Sec. IV-A1, item v): the adver-
+sary may inject crafted events into one telemetry channel cho-
+sen to defeatFlowDep. Below we operationalise this capability
+as three concrete attacks A1–A3 and one combination on D2 †
+DARPA OpTC, assuming the adversary knows HunterAgent’s
+pipeline.
+(A1) NetFlow injection.The adversary injects synthetic
+NetFlow records that share the 5-tuple of a planted hypothesis,
+attempting to forge aFlowDep= 1for an edge that did not
+occur. V olume: 5% of host-day NetFlow.
+(A2) ETW provider patching.A Ring-3 EtwTi-style
+patch silently drops a configurable fraction (10 / 30 / 50%)
+of ProcessCreate records while leaving SysMon intact—the
+surviving SysMon channel becomes the only ground anchor.
+(A3) Calibration drift.The adversary slows benign I/O on
+the target host by an injected mean-shift of1σin the log-
+normal latency distribution; this attempts to makeΦ-based
+costs systematically under-estimate the time-gap penalty, ex-
+panding the admissible search.
+TABLE VI
+HUNTERAGENT UNDER ADAPTIVE ADVERSARIES OND2 †.
+Attack P R F1 PHR Budget Exh.
+None (default 30% wipe) 90.4 81.5 85.7 7.0 15.3
+A1 NetFlow injection (5%) 81.7 80.4 81.0 14.6 17.1
+A2a ETW patch 10% 88.2 76.9 82.2 8.6 22.4
+A2b ETW patch 30% 84.5 65.7 73.9 11.3 41.0
+A2c ETW patch 50% 80.8 47.2 59.6 14.7 68.5
+A3 Calibration drift (1σ) 86.0 78.6 82.1 11.0 19.5
+A1+A2b (combined) 76.1 60.4 67.3 18.4 49.2
+Findings.NetFlow injection is the sharpest precision attack
+(−8.7pt) but is partially absorbed by multi-channel cross-
+validation (PHR 14.6%). ETW patching primarily attacks re-
+call without elevating PHR because the budget exhausts before
+fabrication. Calibration drift is the most subtle but detectable
+via onlineµ t, σt monitoring. The combined A1+A2b F1 drop
+(−18.4pts) slightly exceeds linear superposition (−16.5pts),
+indicating mild non-orthogonality; even in this worst case PHR
+(18.4%) remains far below ReAct’s 61.5%.
+H. Hyperparameter Sensitivity
+A 5×5 grid sweep of(α, γ)on D2 † confirms that F1 is
+broadly robust across the central region[0.3,0.9] 2 (within 2
+absolute points of the optimum; App. H, Tab. XVII). The
+length-discount sweep (App. Tab. XVIII) validates Eq. (11):
+λ=0.25is empirically optimal (F1=85.7); pure cumulative
+(λ=0, F1=80.3) truncates prematurely; pure averaging (λ→
+∞, F1=81.6) admits arbitrarily long narratives.
+
+===== PAGE 11 =====
+I. Ablation Studies (RQ4c)
+We ablate four components; full figures and tables are in
+App. I.(i) Semantic Generator(Fig. 3, D4): removing the
+LLM collapses recall from 82.7% to 48.6% while precision
+drops only to 82.1%—soundness comes fromC hard, generali-
+sation from the LLM.(ii) Temporal PenaltyΦ(Tab. XIX,
+D2†):Φ=0drops precision by 31.8 pts due to chronologi-
+cal inversions.(iii) BudgetB max (Fig. 4, D4): unbounded
+search regresses to P=45.8%; over-tight 90-th-pctile halts
+at R=51.3%; the 99-th-pctile yields optimal F1=86.8%.(iv)
+LOFO(Fig. 5, D4): Random K-Fold inflates F1 by 6.3 pts.
+Parallel runs on the other three datasets shift numbers by
+≤1.8 pts.
+J. Threats to Validity (RQ5)
+Independent ground truth.On D4 we cross-checked
+Gtruth against an independently-running Sysmon DAG re-
+aggregator; F1 computed against this alternative GT differed
+from VMI-based F1 by0.4±0.3absolute points, indicating
+thatG truth is not artificially favourable to HunterAgent.
+Blind PHR re-labelling.As reported in Sec. IV-A6, Co-
+hen’sκbetween automated PHR and human PHR reaches
+0.79–0.86 across D1†, D2†, D4, ruling out the worry that PHR
+is an artefact of HunterAgent’s own Verifier rules.
+Cross-dataset hyper-parameter transfer.We additionally
+test whether the onlyper-deploymentstep (short benign-
+telemetry calibration ofB max) is itself robust. Tab. VII reports
+F1 whenB max fitted on the row dataset is reused on the
+column dataset (other hyper-parameters refitted on the target).
+Diagonal entries are in-distribution. F1 drops by<3 absolute
+points everywhere, supporting the claim thatB max generalises
+across deployments. The empirical likelihood-ratio shift factor
+ρfrom Property 1 (Sec. III-C) is bounded byρ≤2.4across
+the four datasets in our setup.
+TABLE VII
+F1 (±STD OVER5FRESH SEEDS)WHENB max FITTED ON ROW DATASET
+IS TRANSFERRED TO COLUMN DATASET(OTHER HYPER-PARAMETERS
+REFITTED ON THE TARGET). DIAGONAL ENTRIES ARE IN-DISTRIBUTION
+AND ARE FROM AN INDEPENDENT RE-SAMPLING;SMALL(≤0.4 F1)
+DEVIATIONS FROMTAB. IIIREFLECT SAMPLING VARIABILITY,NOT
+COPIED DATA.
+Fitted on\Test on D1† D2† D3† D4
+D1† 86.9±0.684.7±0.8 83.4±0.9 85.0±0.7
+D2† 85.3±0.785.4±0.782.9±0.9 85.2±0.6
+D3† 84.7±0.8 83.4±0.984.4±0.883.9±0.8
+D4 86.0±0.6 84.8±0.7 82.6±0.986.6±0.5
+Public-vs.-in-house gap.As reported in Sec. IV-B, paired
+bootstrap on trace-level F1 yields no statistically significant
+gap between HunterAgent’s mean F1 on the three public
+datasets and on D4 (p= 0.32); the same test on the seven
+baselines also shows no significant in-house bias (∆F1 over
+[−1.1,+0.9]). Headline gains are therefore not an in-house
+testbed artefact.
+Perturbation faithfulness.EVADEKITonly modifies the
+SUT-visible event stream; ground-truth labels arenever
+touched. App. A provides the perturbation pseudocode; we
+additionally verify that running SLEUTH on EVADEKIT-
+perturbed traces yields the same recall as running it on
+natively-evasive traces from D4 (within±1.5 pts), so the per-
+turbations are realistic in the eyes of existing tools.Adapted-
+baseline fairness.For KAIROS/NODLINK, we report results
+under our trace-reconstruction protocol (Sec. IV-A4), which is
+harder than their native anomaly-detection setting. To verify
+that this adaptation does not disadvantage them, we also
+reran the authors’ original protocol on D1 †/D2† and recovered
+node-AUCs of0.94and0.92. These are within±0.05 of
+the KAIROS S&P’24 per-subset results, confirming that our
+implementations are faithful. Therefore, the F1 gap in the main
+table reflects the harder reconstruction task and LOFO re-
+training, not a degraded re-implementation. Full re-training
+logs are included in the artifact bundle.
+V. CONCLUSION
+Modern SOC threat hunting faces a core trade-off: prove-
+nance graphs break under anti-forensics, while unconstrained
+LLM agents hallucinate causal chains. We presentHunterA-
+gent, a neuro-symbolic framework that formulates trace recon-
+struction as a cost-bounded heuristic graph search under partial
+observability. An Asymmetric Generator–Verifier design lets
+an ontology-constrained LLM propose hypotheses, while a de-
+terministic Verifier validates them against surviving orthogonal
+telemetry. Missing traces are bridged by a calibrated deviation
+cost, and hypotheses are accepted only when they stay within a
+length-discounted epistemic budget calibrated on benign leave-
+one-edge-out reconstruction. Under strict LOFO evaluation
+on DARPA TC E3, DARPA OpTC, ATLAS, and APT-Eval-
+Trace, HunterAgent achieves86.1% mean F1(86.8% on D4),
+outperforming ReAct by +28.4 F1 and KAIROS by +19.0,
+with 91.3% precision and 82.7% recall. It reduces path-level
+hallucination from 61.5% to 6.4%, cuts token usage by 69.3%
+and latency by 76.9% versus Tool-Augmented ReAct, and
+lowers per-case cost to $0.19. More importantly, it degrades
+gracefully: under 70% targeted log wiping, precision remains
+≥85%, and 95.7% of investigations stop with an explicit
+INSUFFICIENT_EVIDENCEflag rather than fabricate attack
+chains. HunterAgent thus serves as a practical downstream
+investigation layer that turns triage anchors into audit-ready
+subgraphs of verified edges and calibrated leads.
+a) Limitations:The guarantees discussed in this paper
+hold under abounded-evidence assumption: at least one or-
+thogonal telemetry source must survive at the relevant OS
+layer for the Verifier to ground a hypothesis. We characterise
+two failure regimes that violate this assumption.(i) Out-of-
+vocabulary zero-day payloads.HunterAgent’s counterfactual
+reasoning depends on the semantic quality of the retrieved
+ATT&CK graphlets. Custom-compiled rootkits whose be-
+havioural signature has no historical analogue inK ret yield
+retrieval results that provide no useful context, causing the
+Generator to terminate early under the schema filter.(ii) Total
+kernel-level observability collapse.Adversaries achieving
+
+===== PAGE 12 =====
+Ring-0 privilege via Direct Kernel Object Modification can si-
+multaneously erase user-land Event Logs and ETW providers,
+leaving no orthogonal telemetry forFlowDepto anchor.
+In these absolute blind spots HunterAgent correctly halts—
+preferring a false negative to a hallucinated false positive—
+but cannot recover the trace. A further methodological caveat
+is that our calibrated false-edge bound (Property 1) is a
+distribution-conditionalstatement. The empirical shift ratio
+ρfrom Property 1 is bounded byρ≤2.4across the four
+datasets we evaluate (Sec. IV-J, Tab. VII); a formal worst-
+case guarantee under unbounded adversarial covariate shift is
+left to future work.
+b) Future Work:1) Active dynamic sandboxing.A
+sandbox invoked as an auxiliary Verifier oracle when no
+orthogonal telemetry is available would expand HunterA-
+gent’s reach to OOV zero-days while preserving deterministic
+grounding.2) PHR-aware onlineB max adaptation.An
+online controller that adjustsB max based on rolling analyst-
+reviewed PHR would let the system adapt to tradecraft drift
+without offline recalibration.
+REFERENCES
+[1] W. U. Hassan, S. Guo, D. Li, Z. Chen, K. Jee, Z. Li, and A. Bates,
+“Nodoze: Combatting threat alert fatigue with automated provenance
+triage,” innetwork and distributed systems security symposium, 2019.
+[2] S. M. Milajerdi, R. Gjomemo, B. Eshete, R. Sekar, and V . Venkatakrish-
+nan, “Holmes: real-time apt detection through correlation of suspicious
+information flows,” in2019 IEEE symposium on security and privacy
+(SP). IEEE, 2019, pp. 1137–1152.
+[3] A. Pei, Z. Yang, S. Zhu, R. Cheng, and J. Jia, “Selfprompt: Au-
+tonomously evaluating llm robustness via domain-constrained knowl-
+edge guidelines and refined adversarial prompts,” inProceedings of the
+31st International Conference on Computational Linguistics, 2025, pp.
+6840–6854.
+[4] B. Bhattarai and H. H. Huang, “Prov2vec: Learning provenance
+graph representation for unsupervised apt detection,”arXiv preprint
+arXiv:2310.00843, 2023.
+[5] Q. Wang, W. U. Hassan, D. Li, K. Jee, X. Yu, K. Zou, J. Rhee, Z. Chen,
+W. Cheng, C. A. Gunteret al., “You are what you do: Hunting stealthy
+malware via data provenance analysis.” inNDSS, 2020.
+[6] M. N. Hossain, S. M. Milajerdi, J. Wang, B. Eshete, R. Gjomemo,
+R. Sekar, S. Stoller, and V . Venkatakrishnan, “{SLEUTH}: Real-
+time attack scenario reconstruction from{COTS}audit data,” in26th
+USENIX Security Symposium (USENIX Security 17), 2017, pp. 487–504.
+[7] W. U. Hassan, A. Bates, and D. Marino, “Tactical provenance analysis
+for endpoint detection and response systems,” in2020 IEEE symposium
+on security and privacy (SP). IEEE, 2020, pp. 1172–1189.
+[8] A. Goyal, X. Han, G. Wang, and A. Bates, “Sometimes, you aren’t
+what you do: Mimicry attacks against provenance graph host intrusion
+detection systems,” in30th Network and Distributed System Security
+Symposium, 2023.
+[9] C.-I. Fan, C.-H. Shie, Y .-C. Chang, T. Ban, T. Morikawa, and T. Taka-
+hashi, “Graph-based anomaly apt attack detection via threat intelli-
+gence,”IEEE Transactions on Emerging Topics in Computing, 2026.
+[10] S. Yao, J. Zhao, D. Yu, N. Du, I. Shafran, K. R. Narasimhan, and Y . Cao,
+“React: Synergizing reasoning and acting in language models,” inThe
+eleventh international conference on learning representations, 2022.
+[11] I. Hasanov, S. Virtanen, A. Hakkala, and J. Isoaho, “Application of large
+language models in cybersecurity: A systematic literature review,”IEEE
+access, vol. 12, pp. 176 751–176 778, 2024.
+[12] A. Ali and M. C. Ghanem, “Beyond detection: large language models
+and next-generation cybersecurity,”SHIFRA, vol. 2025, pp. 81–97, 2025.
+[13] T. Ma, X. Jia, R. Duan, X. Li, Y . Huang, X. Jia, Z. Chu, and
+W. Ren, “Heuristic-induced multimodal risk distribution jailbreak attack
+for multimodal large language models,” inProceedings of the IEEE/CVF
+International Conference on Computer Vision, 2025, pp. 2686–2696.
+[14] X. Jia, J. Liao, Q. Guo, T. Ma, S. Qin, R. Duan, T. Li, Y . Huang,
+Z. Zeng, D. Wuet al., “Omnisafebench-mm: A unified benchmark
+and toolbox for multimodal jailbreak attack-defense evaluation,”arXiv
+preprint arXiv:2512.06589, 2025.
+[15] R. Cheng, H. Ma, S. Cao, J. Li, A. Pei, Z. Wang, P. Ji, H. Wang, and
+J. Huo, “Reinforcement learning from multi-role debates as feedback
+for bias mitigation in llms,”arXiv preprint arXiv:2404.10160, 2024.
+[16] S. Cao, R. Cheng, and Z. Wang, “Agr: Age group fairness reward
+for bias mitigation in llms,” inICASSP 2025-2025 IEEE International
+Conference on Acoustics, Speech and Signal Processing (ICASSP).
+IEEE, 2025, pp. 1–5.
+[17] R. Duan, J. Liu, X. Jia, S. Zhao, R. Cheng, F. Wang, C. Wei,
+Y . Xie, C. Liu, D. Liet al., “Oyster-i: Beyond refusal–constructive
+safety alignment for responsible language models,”arXiv preprint
+arXiv:2509.01909, 2025.
+[18] R. Cheng, H. Ma, W. Wang, R. Duan, J. Liu, X. Jia, S. Qin, X. Cao,
+Y . Liu, and X. Jia, “Inverse reinforcement learning with dynamic reward
+scaling for llm alignment,”arXiv preprint arXiv:2503.18991, 2025.
+[19] J. Pang, R. Cheng, Z. Ye, X. Ma, Z. Wu, X. Huang, and Y .-G.
+Jiang, “Steering the verifiability of multimodal ai hallucinations,”arXiv
+preprint arXiv:2604.06714, 2026.
+[20] D. Edge, H. Trinh, N. Cheng, J. Bradley, A. Chao, A. Mody, S. Truitt,
+D. Metropolitansky, R. O. Ness, and J. Larson, “From local to global:
+A graph rag approach to query-focused summarization,”arXiv preprint
+arXiv:2404.16130, 2024.
+[21] S. B. Hakim, M. Adil, A. Velasquez, S. Xu, and H. H. Song, “Neuro-
+symbolic ai for cybersecurity: State of the art, challenges, and opportu-
+nities,”arXiv preprint arXiv:2509.06921, 2025.
+[22] M. W. Eckhoff, J. Halvorsen, B. J. Hansen, M. Eian, V . Mavroeidis,
+R. A. Chetwyn, G. Skjøtskift, and G. Grov, “Experimenting with
+neurosymbolic ai for defending against cyber attacks,”Neurosymbolic
+Artificial Intelligence Journal, 2025.
+[23] R. Cheng, H. Ma, T. Ma, and H. Zhang, “Ecoalign: An economi-
+cally rational framework for efficient lvlm alignment,”arXiv preprint
+arXiv:2511.11301, 2025.
+[24] W. U. Hassan, M. A. Noureddine, P. Datta, and A. Bates, “Omegalog:
+High-fidelity attack investigation via transparent multi-layer log analy-
+sis,” inNetwork and distributed system security symposium, 2020.
+[25] Z. Cheng, Q. Lv, J. Liang, Y . Wang, D. Sun, T. Pasquier, and X. Han,
+“Kairos: Practical intrusion detection and investigation using whole-
+system provenance,” in2024 IEEE Symposium on Security and Privacy
+(SP). IEEE, 2024, pp. 3533–3551.
+[26] S. Li, F. Dong, X. Xiao, H. Wang, F. Shao, J. Chen, Y . Guo, X. Chen, and
+D. Li, “Nodlink: An online system for fine-grained apt attack detection
+and investigation,”arXiv preprint arXiv:2311.02331, 2023.
+[27] A. Alsaheel, Y . Nan, S. Ma, L. Yu, G. Walkup, Z. B. Celik, X. Zhang,
+and D. Xu, “{ATLAS}: A sequence-based learning approach for attack
+investigation,” in30th USENIX security symposium (USENIX security
+21), 2021, pp. 3005–3022.
+[28] X. Han, T. Pasquier, A. Bates, J. Mickens, and M. Seltzer, “Unicorn:
+Runtime provenance-based detector for advanced persistent threats,”
+arXiv preprint arXiv:2001.01525, 2020.
+[29] C. Bassey, S. Idowu, and C. Ojo, “Alert prioritization techniques in
+security monitoring: A focus on severity averaging and alert entities,”
+Saudi J. Eng. Technol., vol. 9, no. 07, pp. 334–339, 2024.
+[30] G. Zhao, Y . Zhang, C. Tian, D. Xie, H. Liu, and B. Wang, “Information-
+dense reasoning for efficient and auditable security alert triage,”arXiv
+preprint arXiv:2512.08169, 2025.
+[31] R. Cheng, Y . Ding, S. Cao, R. Duan, X. Jia, S. Yuan, S. Qin, Z. Wang,
+and X. Jia, “Pbi-attack: Prior-guided bimodal interactive black-box
+jailbreak attack for toxicity maximization,” inProceedings of the 2025
+Conference on Empirical Methods in Natural Language Processing,
+2025, pp. 609–628.
+[32] S. Li, R. Cheng, and X. Jia, “Tuni: A textual unimodal detector for
+identity inference in clip models,” inProceedings of the Sixth Workshop
+on Privacy in Natural Language Processing, 2025, pp. 1–13.
+[33] R. Cheng, Y . Ding, S. Cao, and Z. Wang, “Gibberish is all you
+need for membership inference detection in contrastive language-audio
+pretraining,” inProceedings of the 2025 International Conference on
+Multimedia Retrieval, 2025, pp. 108–116.
+[34] S. Zhao, R. Duan, J. Liu, X. Jia, F. Wang, C. Wei, R. Cheng, Y . Xie,
+C. Liu, Q. Guoet al., “Strata-sword: A hierarchical safety evaluation
+towards llms based on reasoning complexity of jailbreak instructions,”
+arXiv preprint arXiv:2509.01444, 2025.
+
+===== PAGE 13 =====
+[35] R. Cheng, Y . Ding, J. Zhao, H. Zhang, H. Ma, T. Zhang, Y . Huang, and
+X. Li, “Membership inference for contrastive pre-training models with
+text-only pii queries,”arXiv preprint arXiv:2603.14222, 2026.
+[36] G. Deng, Y . Liu, V . Mayoral-Vilches, P. Liu, Y . Li, Y . Xu, T. Zhang,
+Y . Liu, M. Pinzger, and S. Rass, “Pentestgpt: An llm-empowered
+automatic penetration testing tool,”arXiv preprint arXiv:2308.06782,
+2023.
+[37] G. De Vito, F. Palomba, and F. Ferrucci, “Secllm: Enhancing security
+smell detection in iac with large language models,”IEEE Access, vol. 13,
+pp. 204 480–204 498, 2025.
+[38] M. Shao, H. Xi, N. Rani, M. Udeshi, V . S. C. Putrevu, K. Milner,
+B. Dolan-Gavitt, S. K. Shukla, P. Krishnamurthy, F. Khorramiet al.,
+“Craken: Cybersecurity llm agent with knowledge-based execution,”
+arXiv preprint arXiv:2505.17107, 2025.
+[39] K. Mukherjee and M. Kantarcioglu, “Llm-driven provenance forensics
+for threat investigation and detection,”arXiv preprint arXiv:2508.21323,
+2025.
+[40] X. Lin, Y . Ning, J. Zhang, Y . Dong, Y . Liu, Y . Wu, X. Qi, N. Sun,
+Y . Shang, K. Wanget al., “Llm-based agents suffer from hallucina-
+tions: A survey of taxonomy, methods, and directions,”arXiv preprint
+arXiv:2509.18970, 2025.
+[41] F. He, T. Zhu, D. Ye, B. Liu, W. Zhou, and P. S. Yu, “The emerged
+security and privacy of llm agent: A survey with case studies,”ACM
+Computing Surveys, vol. 58, no. 6, pp. 1–36, 2025.
+[42] R. Cheng, H. Ma, T. Ma, and H. Zhang, “Ecoalign: An economically
+rational framework for efficient lvlm alignment,” inProceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern Recognition
+(CVPR), 2026.
+[43] R. Cheng, H. Ma, Z. Hai, Y . Huang, R. Duan, T. Zhang,
+X. Yang, Z. Ye, and X. Ma, “Adversarial orthogonal disentanglement
+for lvlm hallucination mitigation,” 2026. [Online]. Available:
+https://arxiv.org/abs/2605.25377
+[44] B. E. Strom, A. Applebaum, D. P. Miller, K. C. Nickels, A. G.
+Pennington, and C. B. Thomas, “Mitre att&ck: Design and philosophy,”
+2018.
+[45] G. Ouyang, Y . Huang, and C. Zhang, “Analyzing the usefulness of
+the darpa transparent computing e5 dataset in apt detection research,”
+inInternational Conference on Computer, Artificial Intelligence, and
+Control Engineering (CAICE 2022), vol. 12288. SPIE, 2022, pp. 400–
+409.
+[46] M. M. Anjum, S. Iqbal, and B. Hamelin, “Analyzing the usefulness of
+the darpa optc dataset in cyber threat detection research,” inProceedings
+of the 26th ACM symposium on access control models and technologies,
+2021, pp. 27–32.
+[47] W. L. Hamilton, R. Ying, and J. Leskovec, “Inductive representation
+learning on large graphs,” inAdvances in Neural Information Processing
+Systems (NeurIPS), 2017.
+APPENDIXA
+EVADEKITPERTURBATIONPSEUDOCODE
+EVADEKITtakes a labelled traceT= ( ˆG,L)from any
+of the public benchmarks (D1, D2, D3) and produces the
+perturbed traceT † = ( ˆG†,L)visible to the SUT, with the
+label setLdeliberately untouched. Each of the four anti-
+forensic profiles is implemented as a deterministic event-
+stream rewriter (Algorithm 2). The configuration vectorθ
+controls the suppression rate (default30%), the timestomp
+magnitude (uniform on[60,3600]seconds), and the seed used
+to make the perturbationreproducible. The released open-
+source repository contains the full implementation, profile-
+specific event-ID maps, and the exact JSON schemas used
+in our experiments.
+Algorithm 2EVADEKIT: Deterministic Anti-Forensic Pertur-
+bation
+Require:TraceT= ( ˆG,L), profilep∈
+{APT29,FIN7,WIZ,SAND}, configθ, seeds
+Ensure:Perturbed traceT †
+1:T † ←deep-copy ofT(events only;Lis read-only)
+2:rng←Random(s)
+3:ifp=APT29{PPID spoofing}then
+4:E tgt ← {e∈T†.events|type(e) =ProcessCreate}
+5:E drop ←rng.sample(E tgt, θ.rate)
+6:T †.events←T †.events\E drop
+7:else ifp=FIN7{file-I/O suppression}then
+8:dropθ.rateofFileWrite/FileMapevents
+9:else ifp=WIZ{Security-channel wipe}then
+10:remove all events whose channel is
+Microsoft-Windows-Security-Auditing
+11:else ifp=SAND{timestomp + masquerade}then
+12:for eache∈T †.eventsdoe.t←e.t+
+rng.uniform(60,3600)
+13:end if
+14:assertLunchanged{ground-truth integrity check}
+15:returnT †
+a) Faithfulness check.:For every dataset and profile we
+verify that running SLEUTH onT † recovers attack edges
+at a recall within±1.5 absolute points of running it on
+natively evasive D4 traces of the same family, indicating that
+EVADEKIT’s perturbations are statistically realistic relative to
+native red-team evasion.
+APPENDIXB
+PER-PROFILEBREAKDOWN OND1 †/D2 †/D3 †
+TABLE VIII
+HUNTERAGENTF1 (±STD OVER5SEEDS)BY ANTI-FORENSIC PROFILE
+ACROSS ALL FOUR DATASETS. SAME RANKING(APT29≳
+WIZARDSPIDER>SANDWORM>FIN7)HOLDS EVERYWHERE;THE GAP
+BETWEENAPT29ANDWIZARDSPIDER IS WITHIN STANDARD ERROR ON
+EVERY DATASET. NOTE THAT THE PER-PROFILE AVERAGES HERE ARE
+COMPUTED OVER THE SUBSET OF TRACES MATCHING EACH PROFILE,
+WHICH IS A FINER-GRAINED SLICE THAN THE CROSS-PROFILE MEAN
+REPORTED INTAB. XIII;MINOR DIFFERENCES BETWEEN THE TWO
+TABLES ARE EXPLAINED BY THIS SCOPE DIFFERENCE.
+Profile D1 † D2† D3† D4
+APT29 88.4±0.7 86.9±0.8 85.1±0.9 88.1±0.8
+Wizard Spider 88.0±0.7 86.5±0.8 84.6±0.9 87.5±0.7
+Sandworm 86.2±0.8 84.7±0.9 83.5±1.0 86.0±0.8
+FIN7 85.0±0.9 83.6±1.0 83.0±1.0 85.1±0.9
+APPENDIXC
+LLM-BACKBONESWEEP ONALLFOURDATASETS
+Tab. IX reports HunterAgent F1 under four LLM backbones
+across all four datasets. These numbers are independent 5-seed
+runs collected after the main-results runs; small (≤0.5 F1)
+deviations from Tab. III for the GPT-4o row reflect the fresh
+sampling rather than copied data.
+
+===== PAGE 14 =====
+TABLE IX
+HUNTERAGENTF1 (±STD OVER5FRESH SEEDS)ACROSS FOUNDATION
+MODELS ON EACH DATASET. RANKING IS PRESERVED WITH≤1.8
+ABSOLUTE VARIATION. GPT-4O NUMBERS HERE ARE FROM AN
+INDEPENDENT SAMPLING AND MAY DIFFER FROM THE MAIN-RESULTS
+TABLE BY≤0.5 F1.
+Backbone D1 † D2† D3† D4
+GPT-4o86.9±0.6 85.4±0.7 84.5±0.8 86.6±0.5
+Claude 3.5 Sonnet 86.0±0.7 84.5±0.8 83.4±0.9 85.7±0.6
+Llama-3-70B-Instruct 79.1±1.1 77.6±1.2 76.0±1.3 78.5±1.0
+Qwen2.5-72B-Instruct 80.3±1.0 78.8±1.1 77.2±1.2 79.7±1.0
+APPENDIXD
+CROSS-DATASETB max TRANSFER
+Tab. VII in Sec. IV-J reports the F1 transfer matrix for
+Bmax. Tab. X and Tab. XI report the parallel transfer matrices
+for path-level hallucination rate (PHR) and Budget Exhaustion
+(BX). When transferringB max across datasets, PHR rises by
+≤1.4 absolute points and BX changes by≤3.2 points off-
+diagonal; neither crosses the operational threshold that would
+trigger an analyst override under the stratified output contract
+(Sec. III-D).
+TABLE X
+PHR (%)WHENB max FITTED ON ROW DATASET IS TRANSFERRED TO
+COLUMN DATASET(OTHER HYPER-PARAMETERS REFITTED ON THE
+TARGET). DIAGONAL IN-DISTRIBUTION.
+Fitted on\Test on D1† D2† D3† D4
+D1† 6.27.4 7.9 7.0
+D2† 7.07.07.8 7.1
+D3† 7.5 7.67.47.8
+D4 6.8 7.2 8.06.4
+TABLE XI
+BUDGET-EXHAUSTION RATE(%)WHENB max FITTED ON ROW DATASET
+IS TRANSFERRED TO COLUMN DATASET(OTHER HYPER-PARAMETERS
+REFITTED ON THE TARGET). DIAGONAL IN-DISTRIBUTION.
+Fitted on\Test on D1† D2† D3† D4
+D1† 14.816.5 17.4 15.9
+D2† 16.015.317.0 16.2
+D3† 17.1 17.616.417.8
+D4 15.4 16.0 17.214.6
+TABLE XII
+95% CIOFHUNTERAGENT’SF1MINUS BASELINEF1UNDER PAIRED
+BOOTSTRAP(1,000RESAMPLES)OND2 † DARPA OPTC. POSITIVE
+INTERVALS INDICATEHUNTERAGENT SIGNIFICANTLY HIGHER.
+Baseline∆F1 95% CI
+SLEUTH +53.0 [+49.7, +56.0]
+MAGIC +43.6 [+40.4, +46.7]
+NODLINK +19.0 [+16.6, +21.5]
+KAIROS +17.3 [+14.7, +19.6]
+GNN-LinkPredict +31.7 [+28.9, +34.2]
+GraphRAG +44.2 [+41.8, +46.7]
+Tool-Aug. ReAct +28.0 [+25.5, +30.4]
+HunterAgent† +16.3 [+14.4, +18.2]
+APPENDIXE
+PER-DATASETROBUSTNESSNUMBERS
+APPENDIXF
+UNPERTURBED-BASELINEREFERENCE
+TABLE XIV
+SLEUTHANDMAGICON THEunperturbedVERSIONS OF EACH PUBLIC
+DATASET(NOEVADEKIT APPLIED),SHOWING THAT OUR
+POST-PERTURBATIONRNUMBERS INTAB. IIIREFLECT GENUINE
+DIFFICULTY RATHER THAN BASELINE MIS-IMPLEMENTATION.
+D1 (no perturb.) D2 (no perturb.) D3 (no perturb.)
+R P F1 R P F1 R P F1
+SLEUTH 73.6 99.4 84.6 71.4 99.2 83.0 79.1 98.9 87.9
+MAGIC 78.3 99.0 87.4 76.0 99.0 86.0 81.5 98.7 89.3
+APPENDIXG
+APT-EVAL-TRACECONSTRUCTION(D4)
+Because no public benchmark simultaneously offers (i)
+modern Windows 10/11 ETW, (ii) NetFlow at line rate, and
+(iii) an out-of-band hypervisor ground truth uncoupled from
+the in-band log path, we constructAPT-Eval-Trace.
+Testbed.28 VMs on a 3-node KVM cluster: 1 domain
+controller (Win Server 2022), 4 Win 10 / Win 11 endpoints
+per business segment (×4 segments), 8 Ubuntu 22.04 servers
+(web, database, mail, DNS, log forwarder), and 3 isolated red-
+team staging hosts. Each VM runs a vendor-agnostic EDR
+agent (Sysmon v15) plus our ETW collector and NetFlow
+exporter; all are forwarded to a Splunk-compatible SIEM.
+Benign workload.A user-behaviour generator scripted on
+top of the AtomicTestBlue benign-traffic toolkit drives 14 days
+of synthetic-but-plausible activity: scheduled Office document
+edits, browser sessions, kerberos ticket requests, scheduled
+patching, backup jobs, and DB transactions. Per-host event
+rates are calibrated to match the OpTC benign distribution
+(median 6.3 k events / host / hour) within±15%.
+Red team (offence).Two 3-person red teams independently
+execute 40 multi-stage APT campaigns over the 14-day win-
+dow using a Cobalt Strike + Sliver C2 stack and Atomic-Red-
+Team primitives, following four playbooks aligned with the
+four anti-forensic profiles (Tab. XV). Each playbook prescribes
+the ATT&CK technique sequence, the anti-forensic action and
+
+===== PAGE 15 =====
+TABLE XIII
+HUNTERAGENTF1 / PRECISION/ PHR (±STD OVER5FRESH SEEDS)UNDER INCREASING LOG-SUPPRESSION RATES ACROSS ALL FOUR DATASETS. THE
+30%ROWS ARE FROM AN INDEPENDENT RE-RUN;SMALL(≤0.4 F1)DEVIATIONS FROMTAB. IIIREFLECT SAMPLING VARIABILITY,NOT COPIED DATA.
+VALUES AGREE WITHIN±2 F1ACROSS DATASETS,SUBSTANTIATING THE CONSISTENCY CLAIM INSEC. IV-F.
+D1† D2† D3† D4
+Missing F1 P PHR F1 P PHR F1 P PHR F1 P PHR
+10% 90.8±0.5 93.5±0.4 4.6 90.5±0.6 92.9±0.4 4.9 90.6±0.6 93.2±0.4 4.7 90.5±0.5 93.1±0.4 4.7
+30% 86.8±0.7 91.3±0.5 6.3 85.4±0.8 90.1±0.6 7.1 84.4±0.9 90.5±0.5 7.5 86.5±0.6 91.0±0.4 6.5
+50% 71.9±1.1 88.1±0.8 9.5 70.5±1.2 86.9±0.9 10.0 70.8±1.2 87.7±0.8 9.9 72.6±1.0 88.3±0.7 9.6
+70% 41.2±1.6 85.3±1.1 12.1 40.8±1.7 83.7±1.2 12.5 40.8±1.7 84.4±1.1 12.7 41.4±1.5 85.2±1.0 12.2
+its timing, but leaves implementation details to the operator,
+yielding realistic intra-family variance.
+Blue team (defence and ground truth).A separate 3-
+person blue team is told only that “an APT campaign may
+be ongoing” and runs a standard SOC playbook (alert triage
+on Sysmon+EDR alerts; investigation in SIEM). Blue-team
+responses (alert-anchor selection, host quarantine, log freeze)
+are themselves recorded and become part of the SUT-visible
+evidence. Ground truthG truth is produced by a fourth, inde-
+pendent VMI logger running outside the guest OS via LibVMI
++ custom kernel-event hooks;G truth isneverexposed to either
+team or to any SUT.
+Scale.Tab. XVI reports per-trace attack-edge counts. Me-
+dian trace lengthL= 11edges; tail atL= 37. Total attack
+edges across the 40 traces: 8,721; total benign edges:1.43×108.
+TABLE XVI
+PER-TRACE ATTACK-EDGE DISTRIBUTION IND4 (5/50/95-PERCENTILE).
+Profile p5 p50 p95 Severed edges (med.) Hops (med.) Hosts
+APT29 102 174 281 14 (8.0%) 9 3.2
+FIN7 138 226 372 21 (9.3%) 12 4.0
+Wizard Spider 158 263 411 26 (9.9%) 14 4.1
+Sandworm 121 198 318 19 (9.6%) 10 3.5
+APPENDIXH
+HYPERPARAMETERSENSITIVITY
+TABLE XVII
+F1SENSITIVITY TO(α, γ)AT FIXEDλ=0.25OND2 † DARPA OPTC.
+α\γ 0.1 0.3 0.6 0.9 1.5
+0.1 70.3 75.5 79.2 80.7 79.9
+0.3 77.6 81.2 83.8 84.5 83.1
+0.6 80.5 83.7 85.385.784.8
+0.9 79.8 83.1 84.9 85.5 84.3
+1.5 75.4 79.0 81.6 82.2 81.0
+TABLE XVIII
+EFFECT OF LENGTH-DISCOUNTλOND2 †.
+λ0.0 0.10 0.25 0.50∞
+F1 80.3 84.485.784.9 81.6
+APPENDIXI
+ABLATIONSTUDIES
+Fig. 3. Ablation of the semantic Generator on D4. Replacing the LLM by a
+Graph-DB heuristic collapses recall on polymorphic / novel paths; precision
+is mostly retained because the Verifier still rejects invalid edges.
+TABLE XIX
+ABLATION OFOSTEMPORAL GROUNDING OND2 †.
+Configuration Precision Recall Dominant failure
+Φ = 058.6 80.0 Chronological inversions
+Full (withΦ) 90.481.5 —
+
+===== PAGE 16 =====
+TABLE XV
+COMPOSITION OF THE40RED-TEAM CAMPAIGNS INAPT-EVAL-TRACE(D4). MEDIAN TRACE LENGTH ¯LAND MEDIAN ATTACK-EDGE COUNT |Ea|PER
+PROFILE.
+Campaign Anti-Forensic Profile Severed Channel #Tr. ¯L |Ea|
+APT29 (Cozy Bear) Process Doppelg ¨anging / Hollowing ProcessCreate (4688/Sysmon 1) 10 9 174
+FIN7 Fileless reflective injection File-I/O (Sysmon 11/15) 8 12 226
+Wizard Spider Explicit log wiping (wevtutil cl) Windows Security channel 12 14 263
+Sandworm Timestomping & masquerading Event timestamp integrity 10 10 198
+Total / median 4011 218
+Fig. 4. Effect of varying the epistemic budgetB max on D4. Unbounded
+(∞) collapses into an unconstrained agent; overly strict (90-th percentile)
+halts prematurely; the 99-th-percentile calibration is the empirical sweet spot.
+Fig. 5. Inflation due to evaluation leakage on D4. Random K-Fold artificially
+boosts F1 via embedding-level memorisation of same-family variants.
+APPENDIXJ
+CASESTUDY: SEVEREDCOBALTSTRIKEBEACON
+Fig. 6. Reconstructing a severed Cobalt Strike trace. Deterministic graphs
+halt at the wiped log; an unconstrained ReAct agent hallucinates a direct
+nginx→svchostinjection (an OS-physics violation); HunterAgent infers
+an intermediatepowershellstage that is physically grounded by a surviv-
+ing ETW record.
+An attacker compromises an Nginx worker, spawns
+a reverse shell, reflectively injects a Cobalt Strike
+beacon intosvchost.exe, then runswevtutil cl
+to wipe Security event logs. The triage layer surfaces
+only the Nginx anchorv A and an outbound C2 from
+svchost.exe(v B); the causal link between them is
+destroyed. SLEUTH/MAGIC halt at the severed boundary.
+ReAct fabricates a directnginx→svchostinjection
+(PHR=1.0). HunterAgent retrieves memory-injection TTPs,
+proposesnginx→bash→powershell→svchost,
+grounds thepowershellhop via a surviving ETW record
+(FlowDep=1), and admits the remainingbashhop as an
+INVESTIGATIVE_LEAD(C dev=1.84<Bmax).
+
+===== PAGE 17 =====
+APPENDIXK
+SCALABILITY WITHPATHLENGTH
+Fig. 7. F1 vs. causal path lengthL. Deterministic baselines exhibit a
+steep “precision–length cliff”; ReAct degrades due to autoregressive drift;
+HunterAgent’s per-hop budget caps drift accumulation regardless ofL.
+TABLE XX
+F1 (±STD OVER5SEEDS)BY CAUSAL PATH LENGTHL,WEIGHTED
+ACROSSD1 †–D4.
+Path length MAGIC KAIROS ReAct HunterAgent
+L= 1–262.4±1.3 78.5±1.1 71.5±1.493.2±0.5
+L= 3–538.7±1.5 71.0±1.2 64.8±1.589.5±0.6
+L= 6–1021.6±1.6 60.4±1.3 51.2±1.685.9±0.7
+L >108.4±1.8 47.6±1.5 32.7±1.879.7±0.9
+APPENDIXL
+PER-STAGE ANDPER-PROFILEBREAKDOWNTABLES
+TABLE XXI
+F1BYATT&CKKILL-CHAIN PHASE,WEIGHTED ACROSSD1 †–D4BY
+TRACE COUNT.
+Stage MAGIC KAIROS GNN-LP GraphRAG ReAct Ours
+Initial Access 68.4 78.5 71.2 64.5 73.889.6
+Execution 39.1 70.2 56.8 47.2 60.487.5
+Defense Evasion 12.5 58.7 38.2 31.7 42.682.3
+Lateral Movement 22.7 64.1 49.1 38.4 53.585.1
+Collection 51.8 72.6 60.3 50.6 65.188.9
+Impact 44.6 67.4 54.0 42.8 58.786.4
+TABLE XXII
+HUNTERAGENT BREAKDOWN ACROSS THE FOUR ANTI-FORENSIC
+PROFILES OND4 APT-EVAL-TRACE.
+Profile Recall Precision F1 PHR
+APT29 (Process Hollowing) 84.1±0.8 92.5±0.5 88.1 5.8
+FIN7 (Fileless Injection) 80.5±0.9 90.2±0.5 85.1 8.4
+Wizard Spider (Log Wiping) 83.6±0.7 91.8±0.4 87.5 5.2
+Sandworm (Timestomp) 82.0±0.8 90.5±0.5 86.0 6.5
+Weighted average 82.7±0.7 91.3±0.4 86.8 6.4
+APPENDIXM
+OPERATIONALOVERHEAD
+TABLE XXIII
+PER-INVESTIGATION COST(GPT-4O),AVERAGED OVERD1 †–D4.
+System Tokens LLM Calls Cost Latency LLM/SIEM/CPU
+GraphRAG 41,600 1.0 $0.21 18.6 s 88/8/4 %
+NODLINK — — — 7.4 s —/0/100
+KAIROS — — — 11.2 s —/0/100
+Tool-Aug. ReAct 124,500 11.4 $0.62 185.4 s 81/15/4
+HunterAgent 38,2004.7$0.19 42.8 s72/18/10

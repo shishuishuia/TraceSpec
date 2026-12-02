@@ -1,0 +1,22 @@
+{
+  "fields": {
+    "id": "record_id",
+    "at": "timestamp",
+    "kind": "event.type",
+    "host": "machine.name",
+    "boot_id": "machine.boot_id",
+    "session": "identity.logon_id",
+    "process_key": "process.instance_id",
+    "account": "identity.account",
+    "source": "network.source_host",
+    "outcome": "event.outcome",
+    "command": "process.command_line",
+    "image": "process.image",
+    "path": "file.path"
+  },
+  "kind_values": {
+    "logon": "login",
+    "process_start": "process",
+    "file_create": "file_write"
+  }
+}

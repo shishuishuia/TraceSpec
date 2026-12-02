@@ -1,0 +1,12 @@
+{"id":"L01","at":"2026-10-01T09:00:00Z","kind":"login","host":"APP01","account":"svc_ops","source":"WS17","session":"S10"}
+{"id":"L02","at":"2026-10-01T09:00:40Z","kind":"login","host":"APP01","account":"svc_ops","source":"BACKUP01","session":"S11"}
+{"id":"L03","at":"2026-10-01T09:00:45Z","kind":"login","host":"APP04","account":"svc_ops","source":"BACKUP01","session":"S10"}
+{"id":"P01","at":"2026-10-01T09:00:50Z","kind":"process","host":"APP01","process_key":"proc-101","session":"S10"}
+{"id":"F01","at":"2026-10-01T09:01:00Z","kind":"file_write","host":"APP01","process_key":"proc-101","path":"/srv/reports/status.csv","review":true}
+{"id":"L04","at":"2026-10-01T09:10:00Z","kind":"login","host":"APP02","account":"svc_ops","source":"BACKUP01","session":"S20"}
+{"id":"L05","at":"2026-10-01T09:10:30Z","kind":"login","host":"APP02","account":"svc_ops","source":"WS17","session":"S21"}
+{"id":"P02","at":"2026-10-01T09:10:40Z","kind":"process","host":"APP02","process_key":"proc-201","session":"S20"}
+{"id":"F02","at":"2026-10-01T09:11:00Z","kind":"file_write","host":"APP02","process_key":"proc-201","session":"S20","path":"/srv/backup/manifest.json","review":true}
+{"id":"L06","at":"2026-10-01T09:20:00Z","kind":"login","host":"APP03","account":"svc_ops","source":"WS17","session":"S30"}
+{"id":"L07","at":"2026-10-01T09:20:40Z","kind":"login","host":"APP03","account":"svc_ops","source":"BACKUP01","session":"S31"}
+{"id":"F03","at":"2026-10-01T09:21:00Z","kind":"file_write","host":"APP03","process_key":"proc-301","path":"/srv/reports/inventory.csv","review":true}

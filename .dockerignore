@@ -1,0 +1,12 @@
+**
+!Dockerfile
+!tracespec/
+tracespec/**/__pycache__/
+tracespec/**/*.pyc
+!material/
+material/*
+!material/参赛者初始Docker/
+material/参赛者初始Docker/*
+!material/参赛者初始Docker/submission_agent/
+material/参赛者初始Docker/submission_agent/*
+!material/参赛者初始Docker/submission_agent/*.py

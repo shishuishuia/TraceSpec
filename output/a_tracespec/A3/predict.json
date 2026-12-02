@@ -1,0 +1,21 @@
+{
+  "ta_physical_ids": {
+    "TA0005": [
+      "pr-0ee3f06cd143f406b20e1876",
+      "pr-e1d1b5f8f30576c16c4271f5",
+      "pr-61a3b0ff76c099d7dae92c4c"
+    ],
+    "TA0006": [
+      "pr-95b9c29a713a96507b1bd7e0",
+      "pr-f464c95b2ff7bc93010edf8b"
+    ]
+  },
+  "physical_id_set": [
+    "pr-0ee3f06cd143f406b20e1876",
+    "pr-61a3b0ff76c099d7dae92c4c",
+    "pr-95b9c29a713a96507b1bd7e0",
+    "pr-aca496618a43649c0e5f87a7",
+    "pr-e1d1b5f8f30576c16c4271f5",
+    "pr-f464c95b2ff7bc93010edf8b"
+  ]
+}

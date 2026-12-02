@@ -1,0 +1,1333 @@
+{
+  "schema_version": "tracespec-investigation/0.1",
+  "strategy": "active",
+  "engine": "deterministic_rules",
+  "llm_calls": 0,
+  "limitations": [
+    "Synthetic-schema scaffold; not the official competition submission format.",
+    "Signals and ATT&CK labels are review hypotheses, not confirmed malicious intent.",
+    "Active is a field-aware rule route, not learned information-gain optimization.",
+    "Logged source is telemetry attribution, not a verified compromised source host.",
+    "No learned ProbGuard model is loaded."
+  ],
+  "input": {
+    "records": 35,
+    "kinds": {
+      "login": 15,
+      "process": 7,
+      "file_write": 9,
+      "network": 3,
+      "task_create": 1
+    },
+    "generated_ids": 0,
+    "preprocessing": "full input scan, normalization and SQLite index; separate from query budget"
+  },
+  "findings": [
+    {
+      "id": "A0001",
+      "host": "APP01",
+      "boot_id": "B1",
+      "anchor_record_id": "F01",
+      "candidate_record_ids": [
+        "F01"
+      ],
+      "signals": [
+        {
+          "record_id": "F01",
+          "rule": "executable_or_script_write",
+          "description": "Executable or script file was written",
+          "candidate_technique": null,
+          "candidate_tactic": null
+        }
+      ],
+      "behavior_assessment": "suspicious_requires_context",
+      "explanations": [
+        {
+          "id": "attack",
+          "status": "unresolved",
+          "description": "A remote operator used this behavior as part of an attack.",
+          "needed_evidence": [
+            "session identity",
+            "related execution behavior",
+            "authorization context"
+          ]
+        },
+        {
+          "id": "business",
+          "status": "unresolved",
+          "description": "An authorized deployment, administration or backup job produced this behavior.",
+          "needed_evidence": [
+            "session identity",
+            "job metadata",
+            "authorization context"
+          ]
+        },
+        {
+          "id": "other",
+          "status": "unresolved",
+          "description": "Other origins or insufficient telemetry remain possible."
+        }
+      ],
+      "source_hypotheses": [
+        {
+          "source": "BACKUP01",
+          "status": "unresolved",
+          "expected_discriminator": "local session of the anchor or its process instance"
+        },
+        {
+          "source": "WS17",
+          "status": "unresolved",
+          "expected_discriminator": "local session of the anchor or its process instance"
+        }
+      ],
+      "attribution_status": "withdrawn",
+      "attributed_source": null,
+      "heuristic_source": null,
+      "support_record_ids": [],
+      "claim_ids": [
+        "C0001",
+        "C0002"
+      ],
+      "activity_record_ids": [],
+      "context_record_ids": [
+        "L01",
+        "L02"
+      ],
+      "notes": [],
+      "session": "S10",
+      "budget": {
+        "query_limit": 4,
+        "queries_used": 4,
+        "returned_rows": 6,
+        "row_limit_per_query": 100,
+        "trace": [
+          {
+            "tool": "recent_logins",
+            "arguments": {
+              "host": "APP01",
+              "boot_id": "B1",
+              "before": "2026-10-01T09:01:00+00:00",
+              "process_key": null,
+              "session": null,
+              "window_seconds": 600
+            },
+            "returned_rows": 2,
+            "truncated": false,
+            "record_ids": [
+              "L01",
+              "L02"
+            ]
+          },
+          {
+            "tool": "process_instance",
+            "arguments": {
+              "host": "APP01",
+              "boot_id": "B1",
+              "before": "2026-10-01T09:01:00+00:00",
+              "process_key": "proc-101",
+              "session": null,
+              "window_seconds": null
+            },
+            "returned_rows": 1,
+            "truncated": false,
+            "record_ids": [
+              "P01"
+            ]
+          },
+          {
+            "tool": "login_session",
+            "arguments": {
+              "host": "APP01",
+              "boot_id": "B1",
+              "before": "2026-10-01T09:00:50+00:00",
+              "process_key": null,
+              "session": "S10",
+              "window_seconds": null
+            },
+            "returned_rows": 1,
+            "truncated": false,
+            "record_ids": [
+              "L01"
+            ]
+          },
+          {
+            "tool": "process_activity",
+            "arguments": {
+              "host": "APP01",
+              "boot_id": "B1",
+              "before": "2026-10-01T10:11:00+00:00",
+              "process_key": "proc-101",
+              "session": null,
+              "window_seconds": null
+            },
+            "returned_rows": 2,
+            "truncated": false,
+            "record_ids": [
+              "P01",
+              "F01"
+            ]
+          }
+        ]
+      },
+      "reason": "support_invalidated"
+    },
+    {
+      "id": "A0002",
+      "host": "APP02",
+      "boot_id": "B2",
+      "anchor_record_id": "F02",
+      "candidate_record_ids": [
+        "F02"
+      ],
+      "signals": [
+        {
+          "record_id": "F02",
+          "rule": "executable_or_script_write",
+          "description": "Executable or script file was written",
+          "candidate_technique": null,
+          "candidate_tactic": null
+        }
+      ],
+      "behavior_assessment": "suspicious_requires_context",
+      "explanations": [
+        {
+          "id": "attack",
+          "status": "unresolved",
+          "description": "A remote operator used this behavior as part of an attack.",
+          "needed_evidence": [
+            "session identity",
+            "related execution behavior",
+            "authorization context"
+          ]
+        },
+        {
+          "id": "business",
+          "status": "unresolved",
+          "description": "An authorized deployment, administration or backup job produced this behavior.",
+          "needed_evidence": [
+            "session identity",
+            "job metadata",
+            "authorization context"
+          ]
+        },
+        {
+          "id": "other",
+          "status": "unresolved",
+          "description": "Other origins or insufficient telemetry remain possible."
+        }
+      ],
+      "source_hypotheses": [
+        {
+          "source": "BACKUP01",
+          "status": "supported_relation",
+          "expected_discriminator": "local session of the anchor or its process instance"
+        },
+        {
+          "source": "WS17",
+          "status": "refuted_for_anchor",
+          "expected_discriminator": "local session of the anchor or its process instance"
+        }
+      ],
+      "attribution_status": "supported_relation",
+      "attributed_source": "BACKUP01",
+      "heuristic_source": null,
+      "support_record_ids": [
+        "L04",
+        "F02"
+      ],
+      "claim_ids": [
+        "C0003",
+        "C0004",
+        "C0005"
+      ],
+      "activity_record_ids": [
+        "F02",
+        "N02",
+        "P02"
+      ],
+      "context_record_ids": [
+        "L04",
+        "L05"
+      ],
+      "notes": [],
+      "session": "S20",
+      "budget": {
+        "query_limit": 4,
+        "queries_used": 3,
+        "returned_rows": 6,
+        "row_limit_per_query": 100,
+        "trace": [
+          {
+            "tool": "recent_logins",
+            "arguments": {
+              "host": "APP02",
+              "boot_id": "B2",
+              "before": "2026-10-01T09:11:00+00:00",
+              "process_key": null,
+              "session": null,
+              "window_seconds": 600
+            },
+            "returned_rows": 2,
+            "truncated": false,
+            "record_ids": [
+              "L04",
+              "L05"
+            ]
+          },
+          {
+            "tool": "login_session",
+            "arguments": {
+              "host": "APP02",
+              "boot_id": "B2",
+              "before": "2026-10-01T09:11:00+00:00",
+              "process_key": null,
+              "session": "S20",
+              "window_seconds": null
+            },
+            "returned_rows": 1,
+            "truncated": false,
+            "record_ids": [
+              "L04"
+            ]
+          },
+          {
+            "tool": "process_activity",
+            "arguments": {
+              "host": "APP02",
+              "boot_id": "B2",
+              "before": "2026-10-01T10:11:00+00:00",
+              "process_key": "proc-201",
+              "session": null,
+              "window_seconds": null
+            },
+            "returned_rows": 3,
+            "truncated": false,
+            "record_ids": [
+              "P02",
+              "F02",
+              "N02"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A0003",
+      "host": "APP03",
+      "boot_id": "B3",
+      "anchor_record_id": "F03",
+      "candidate_record_ids": [
+        "F03"
+      ],
+      "signals": [
+        {
+          "record_id": "F03",
+          "rule": "executable_or_script_write",
+          "description": "Executable or script file was written",
+          "candidate_technique": null,
+          "candidate_tactic": null
+        }
+      ],
+      "behavior_assessment": "suspicious_requires_context",
+      "explanations": [
+        {
+          "id": "attack",
+          "status": "unresolved",
+          "description": "A remote operator used this behavior as part of an attack.",
+          "needed_evidence": [
+            "session identity",
+            "related execution behavior",
+            "authorization context"
+          ]
+        },
+        {
+          "id": "business",
+          "status": "unresolved",
+          "description": "An authorized deployment, administration or backup job produced this behavior.",
+          "needed_evidence": [
+            "session identity",
+            "job metadata",
+            "authorization context"
+          ]
+        },
+        {
+          "id": "other",
+          "status": "unresolved",
+          "description": "Other origins or insufficient telemetry remain possible."
+        }
+      ],
+      "source_hypotheses": [
+        {
+          "source": "BACKUP01",
+          "status": "candidate",
+          "expected_discriminator": "local session of the anchor or its process instance"
+        },
+        {
+          "source": "WS17",
+          "status": "candidate",
+          "expected_discriminator": "local session of the anchor or its process instance"
+        }
+      ],
+      "attribution_status": "unresolved",
+      "attributed_source": null,
+      "heuristic_source": null,
+      "support_record_ids": [],
+      "claim_ids": [],
+      "activity_record_ids": [],
+      "context_record_ids": [
+        "L06",
+        "L07"
+      ],
+      "notes": [],
+      "reason": "process_not_found",
+      "budget": {
+        "query_limit": 4,
+        "queries_used": 2,
+        "returned_rows": 2,
+        "row_limit_per_query": 100,
+        "trace": [
+          {
+            "tool": "recent_logins",
+            "arguments": {
+              "host": "APP03",
+              "boot_id": "B3",
+              "before": "2026-10-01T09:21:00+00:00",
+              "process_key": null,
+              "session": null,
+              "window_seconds": 600
+            },
+            "returned_rows": 2,
+            "truncated": false,
+            "record_ids": [
+              "L06",
+              "L07"
+            ]
+          },
+          {
+            "tool": "process_instance",
+            "arguments": {
+              "host": "APP03",
+              "boot_id": "B3",
+              "before": "2026-10-01T09:21:00+00:00",
+              "process_key": "proc-missing",
+              "session": null,
+              "window_seconds": null
+            },
+            "returned_rows": 0,
+            "truncated": false,
+            "record_ids": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "A0004",
+      "host": "APP05",
+      "boot_id": "B5",
+      "anchor_record_id": "P05",
+      "candidate_record_ids": [
+        "P05",
+        "F05",
+        "T05"
+      ],
+      "signals": [
+        {
+          "record_id": "P05",
+          "rule": "encoded_powershell",
+          "description": "Encoded PowerShell execution needs review",
+          "candidate_technique": "T1059.001",
+          "candidate_tactic": "execution"
+        },
+        {
+          "record_id": "F05",
+          "rule": "executable_or_script_write",
+          "description": "Executable or script file was written",
+          "candidate_technique": null,
+          "candidate_tactic": null
+        },
+        {
+          "record_id": "T05",
+          "rule": "task_created",
+          "description": "Task creation needs authorization context",
+          "candidate_technique": "T1053.005",
+          "candidate_tactic": "persistence"
+        }
+      ],
+      "behavior_assessment": "suspicious_requires_context",
+      "explanations": [
+        {
+          "id": "attack",
+          "status": "unresolved",
+          "description": "A remote operator used this behavior as part of an attack.",
+          "needed_evidence": [
+            "session identity",
+            "related execution behavior",
+            "authorization context"
+          ]
+        },
+        {
+          "id": "business",
+          "status": "unresolved",
+          "description": "An authorized deployment, administration or backup job produced this behavior.",
+          "needed_evidence": [
+            "session identity",
+            "job metadata",
+            "authorization context"
+          ]
+        },
+        {
+          "id": "other",
+          "status": "unresolved",
+          "description": "Other origins or insufficient telemetry remain possible."
+        }
+      ],
+      "source_hypotheses": [
+        {
+          "source": "BACKUP01",
+          "status": "refuted_for_anchor",
+          "expected_discriminator": "local session of the anchor or its process instance"
+        },
+        {
+          "source": "WS17",
+          "status": "supported_relation",
+          "expected_discriminator": "local session of the anchor or its process instance"
+        }
+      ],
+      "attribution_status": "supported_relation",
+      "attributed_source": "WS17",
+      "heuristic_source": null,
+      "support_record_ids": [
+        "L50",
+        "P05"
+      ],
+      "claim_ids": [
+        "C0006",
+        "C0007",
+        "C0008",
+        "C0009"
+      ],
+      "activity_record_ids": [
+        "F05",
+        "N05",
+        "P05",
+        "T05"
+      ],
+      "context_record_ids": [
+        "L50",
+        "L51"
+      ],
+      "notes": [],
+      "session": "S50",
+      "budget": {
+        "query_limit": 4,
+        "queries_used": 3,
+        "returned_rows": 7,
+        "row_limit_per_query": 100,
+        "trace": [
+          {
+            "tool": "recent_logins",
+            "arguments": {
+              "host": "APP05",
+              "boot_id": "B5",
+              "before": "2026-10-01T09:30:50+00:00",
+              "process_key": null,
+              "session": null,
+              "window_seconds": 600
+            },
+            "returned_rows": 2,
+            "truncated": false,
+            "record_ids": [
+              "L50",
+              "L51"
+            ]
+          },
+          {
+            "tool": "login_session",
+            "arguments": {
+              "host": "APP05",
+              "boot_id": "B5",
+              "before": "2026-10-01T09:30:50+00:00",
+              "process_key": null,
+              "session": "S50",
+              "window_seconds": null
+            },
+            "returned_rows": 1,
+            "truncated": false,
+            "record_ids": [
+              "L50"
+            ]
+          },
+          {
+            "tool": "process_activity",
+            "arguments": {
+              "host": "APP05",
+              "boot_id": "B5",
+              "before": "2026-10-01T10:11:00+00:00",
+              "process_key": "proc-501",
+              "session": null,
+              "window_seconds": null
+            },
+            "returned_rows": 4,
+            "truncated": false,
+            "record_ids": [
+              "P05",
+              "F05",
+              "N05",
+              "T05"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A0005",
+      "host": "APP06",
+      "boot_id": "B6",
+      "anchor_record_id": "P06B",
+      "candidate_record_ids": [
+        "P06B",
+        "F06"
+      ],
+      "signals": [
+        {
+          "record_id": "P06B",
+          "rule": "encoded_powershell",
+          "description": "Encoded PowerShell execution needs review",
+          "candidate_technique": "T1059.001",
+          "candidate_tactic": "execution"
+        },
+        {
+          "record_id": "F06",
+          "rule": "executable_or_script_write",
+          "description": "Executable or script file was written",
+          "candidate_technique": null,
+          "candidate_tactic": null
+        }
+      ],
+      "behavior_assessment": "suspicious_requires_context",
+      "explanations": [
+        {
+          "id": "attack",
+          "status": "unresolved",
+          "description": "A remote operator used this behavior as part of an attack.",
+          "needed_evidence": [
+            "session identity",
+            "related execution behavior",
+            "authorization context"
+          ]
+        },
+        {
+          "id": "business",
+          "status": "unresolved",
+          "description": "An authorized deployment, administration or backup job produced this behavior.",
+          "needed_evidence": [
+            "session identity",
+            "job metadata",
+            "authorization context"
+          ]
+        },
+        {
+          "id": "other",
+          "status": "unresolved",
+          "description": "Other origins or insufficient telemetry remain possible."
+        }
+      ],
+      "source_hypotheses": [
+        {
+          "source": "BACKUP01",
+          "status": "candidate",
+          "expected_discriminator": "local session of the anchor or its process instance"
+        },
+        {
+          "source": "WS17",
+          "status": "candidate",
+          "expected_discriminator": "local session of the anchor or its process instance"
+        }
+      ],
+      "attribution_status": "unresolved",
+      "attributed_source": null,
+      "heuristic_source": null,
+      "support_record_ids": [],
+      "claim_ids": [],
+      "activity_record_ids": [],
+      "context_record_ids": [
+        "L60",
+        "L61"
+      ],
+      "notes": [],
+      "reason": "ambiguous_process_instance",
+      "budget": {
+        "query_limit": 4,
+        "queries_used": 3,
+        "returned_rows": 6,
+        "row_limit_per_query": 100,
+        "trace": [
+          {
+            "tool": "recent_logins",
+            "arguments": {
+              "host": "APP06",
+              "boot_id": "B6",
+              "before": "2026-10-01T09:40:50+00:00",
+              "process_key": null,
+              "session": null,
+              "window_seconds": 600
+            },
+            "returned_rows": 2,
+            "truncated": false,
+            "record_ids": [
+              "L60",
+              "L61"
+            ]
+          },
+          {
+            "tool": "login_session",
+            "arguments": {
+              "host": "APP06",
+              "boot_id": "B6",
+              "before": "2026-10-01T09:40:50+00:00",
+              "process_key": null,
+              "session": "S61",
+              "window_seconds": null
+            },
+            "returned_rows": 1,
+            "truncated": false,
+            "record_ids": [
+              "L61"
+            ]
+          },
+          {
+            "tool": "process_activity",
+            "arguments": {
+              "host": "APP06",
+              "boot_id": "B6",
+              "before": "2026-10-01T10:11:00+00:00",
+              "process_key": "bad-reused-key",
+              "session": null,
+              "window_seconds": null
+            },
+            "returned_rows": 3,
+            "truncated": false,
+            "record_ids": [
+              "P06A",
+              "P06B",
+              "F06"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A0006",
+      "host": "APP07",
+      "boot_id": null,
+      "anchor_record_id": "F07",
+      "candidate_record_ids": [
+        "F07"
+      ],
+      "signals": [
+        {
+          "record_id": "F07",
+          "rule": "executable_or_script_write",
+          "description": "Executable or script file was written",
+          "candidate_technique": null,
+          "candidate_tactic": null
+        }
+      ],
+      "behavior_assessment": "suspicious_requires_context",
+      "explanations": [
+        {
+          "id": "attack",
+          "status": "unresolved",
+          "description": "A remote operator used this behavior as part of an attack.",
+          "needed_evidence": [
+            "session identity",
+            "related execution behavior",
+            "authorization context"
+          ]
+        },
+        {
+          "id": "business",
+          "status": "unresolved",
+          "description": "An authorized deployment, administration or backup job produced this behavior.",
+          "needed_evidence": [
+            "session identity",
+            "job metadata",
+            "authorization context"
+          ]
+        },
+        {
+          "id": "other",
+          "status": "unresolved",
+          "description": "Other origins or insufficient telemetry remain possible."
+        }
+      ],
+      "source_hypotheses": [],
+      "attribution_status": "unresolved",
+      "attributed_source": null,
+      "heuristic_source": null,
+      "support_record_ids": [],
+      "claim_ids": [],
+      "activity_record_ids": [],
+      "context_record_ids": [],
+      "notes": [],
+      "reason": "missing_boot_scope",
+      "budget": {
+        "query_limit": 4,
+        "queries_used": 0,
+        "returned_rows": 0,
+        "row_limit_per_query": 100,
+        "trace": []
+      }
+    },
+    {
+      "id": "A0007",
+      "host": "APP08",
+      "boot_id": "B8",
+      "anchor_record_id": "F08",
+      "candidate_record_ids": [
+        "F08"
+      ],
+      "signals": [
+        {
+          "record_id": "F08",
+          "rule": "executable_or_script_write",
+          "description": "Executable or script file was written",
+          "candidate_technique": null,
+          "candidate_tactic": null
+        }
+      ],
+      "behavior_assessment": "suspicious_requires_context",
+      "explanations": [
+        {
+          "id": "attack",
+          "status": "unresolved",
+          "description": "A remote operator used this behavior as part of an attack.",
+          "needed_evidence": [
+            "session identity",
+            "related execution behavior",
+            "authorization context"
+          ]
+        },
+        {
+          "id": "business",
+          "status": "unresolved",
+          "description": "An authorized deployment, administration or backup job produced this behavior.",
+          "needed_evidence": [
+            "session identity",
+            "job metadata",
+            "authorization context"
+          ]
+        },
+        {
+          "id": "other",
+          "status": "unresolved",
+          "description": "Other origins or insufficient telemetry remain possible."
+        }
+      ],
+      "source_hypotheses": [
+        {
+          "source": "WS17",
+          "status": "candidate",
+          "expected_discriminator": "local session of the anchor or its process instance"
+        }
+      ],
+      "attribution_status": "unresolved",
+      "attributed_source": null,
+      "heuristic_source": null,
+      "support_record_ids": [],
+      "claim_ids": [],
+      "activity_record_ids": [],
+      "context_record_ids": [
+        "L80"
+      ],
+      "notes": [],
+      "reason": "missing_process_instance_key",
+      "budget": {
+        "query_limit": 4,
+        "queries_used": 1,
+        "returned_rows": 1,
+        "row_limit_per_query": 100,
+        "trace": [
+          {
+            "tool": "recent_logins",
+            "arguments": {
+              "host": "APP08",
+              "boot_id": "B8",
+              "before": "2026-10-01T10:01:00+00:00",
+              "process_key": null,
+              "session": null,
+              "window_seconds": 600
+            },
+            "returned_rows": 1,
+            "truncated": false,
+            "record_ids": [
+              "L80"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "evidence": {
+    "claims": [
+      {
+        "id": "C0001",
+        "predicate": "logged_source_of_anchor",
+        "subjects": {
+          "anchor": "F01",
+          "source": "WS17",
+          "host": "APP01",
+          "boot_id": "B1",
+          "session": "S10"
+        },
+        "status": "withdrawn",
+        "support_bundles": [
+          [
+            "L01",
+            "P01",
+            "F01"
+          ]
+        ],
+        "valid_support_bundles": [],
+        "dependencies": [],
+        "proof": {
+          "validator": "scoped_identity_v1",
+          "same_host_boot": true,
+          "same_session": true,
+          "login_precedes_anchor": true,
+          "account_consistent": true,
+          "malicious_intent": "not_established"
+        }
+      },
+      {
+        "id": "C0002",
+        "predicate": "same_authenticated_session",
+        "subjects": {
+          "anchor": "F01",
+          "event": "P01",
+          "host": "APP01",
+          "boot_id": "B1",
+          "session": "S10"
+        },
+        "status": "withdrawn",
+        "support_bundles": [
+          [
+            "L01",
+            "P01"
+          ]
+        ],
+        "valid_support_bundles": [],
+        "dependencies": [
+          "C0001"
+        ],
+        "proof": {
+          "validator": "scoped_identity_v1"
+        }
+      },
+      {
+        "id": "C0003",
+        "predicate": "logged_source_of_anchor",
+        "subjects": {
+          "anchor": "F02",
+          "source": "BACKUP01",
+          "host": "APP02",
+          "boot_id": "B2",
+          "session": "S20"
+        },
+        "status": "supported_relation",
+        "support_bundles": [
+          [
+            "L04",
+            "F02"
+          ]
+        ],
+        "valid_support_bundles": [
+          [
+            "L04",
+            "F02"
+          ]
+        ],
+        "dependencies": [],
+        "proof": {
+          "validator": "scoped_identity_v1",
+          "same_host_boot": true,
+          "same_session": true,
+          "login_precedes_anchor": true,
+          "account_consistent": true,
+          "malicious_intent": "not_established"
+        }
+      },
+      {
+        "id": "C0004",
+        "predicate": "same_authenticated_session",
+        "subjects": {
+          "anchor": "F02",
+          "event": "P02",
+          "host": "APP02",
+          "boot_id": "B2",
+          "session": "S20"
+        },
+        "status": "supported_relation",
+        "support_bundles": [
+          [
+            "L04",
+            "P02"
+          ]
+        ],
+        "valid_support_bundles": [
+          [
+            "L04",
+            "P02"
+          ]
+        ],
+        "dependencies": [
+          "C0003"
+        ],
+        "proof": {
+          "validator": "scoped_identity_v1"
+        }
+      },
+      {
+        "id": "C0005",
+        "predicate": "same_authenticated_session",
+        "subjects": {
+          "anchor": "F02",
+          "event": "N02",
+          "host": "APP02",
+          "boot_id": "B2",
+          "session": "S20"
+        },
+        "status": "supported_relation",
+        "support_bundles": [
+          [
+            "L04",
+            "N02"
+          ]
+        ],
+        "valid_support_bundles": [
+          [
+            "L04",
+            "N02"
+          ]
+        ],
+        "dependencies": [
+          "C0003"
+        ],
+        "proof": {
+          "validator": "scoped_identity_v1"
+        }
+      },
+      {
+        "id": "C0006",
+        "predicate": "logged_source_of_anchor",
+        "subjects": {
+          "anchor": "P05",
+          "source": "WS17",
+          "host": "APP05",
+          "boot_id": "B5",
+          "session": "S50"
+        },
+        "status": "supported_relation",
+        "support_bundles": [
+          [
+            "L50",
+            "P05"
+          ]
+        ],
+        "valid_support_bundles": [
+          [
+            "L50",
+            "P05"
+          ]
+        ],
+        "dependencies": [],
+        "proof": {
+          "validator": "scoped_identity_v1",
+          "same_host_boot": true,
+          "same_session": true,
+          "login_precedes_anchor": true,
+          "account_consistent": true,
+          "malicious_intent": "not_established"
+        }
+      },
+      {
+        "id": "C0007",
+        "predicate": "same_scoped_process_session",
+        "subjects": {
+          "anchor": "P05",
+          "event": "F05",
+          "host": "APP05",
+          "boot_id": "B5",
+          "session": "S50"
+        },
+        "status": "supported_relation",
+        "support_bundles": [
+          [
+            "L50",
+            "P05",
+            "F05"
+          ]
+        ],
+        "valid_support_bundles": [
+          [
+            "L50",
+            "P05",
+            "F05"
+          ]
+        ],
+        "dependencies": [
+          "C0006"
+        ],
+        "proof": {
+          "validator": "scoped_identity_v1"
+        }
+      },
+      {
+        "id": "C0008",
+        "predicate": "same_scoped_process_session",
+        "subjects": {
+          "anchor": "P05",
+          "event": "N05",
+          "host": "APP05",
+          "boot_id": "B5",
+          "session": "S50"
+        },
+        "status": "supported_relation",
+        "support_bundles": [
+          [
+            "L50",
+            "P05",
+            "N05"
+          ]
+        ],
+        "valid_support_bundles": [
+          [
+            "L50",
+            "P05",
+            "N05"
+          ]
+        ],
+        "dependencies": [
+          "C0006"
+        ],
+        "proof": {
+          "validator": "scoped_identity_v1"
+        }
+      },
+      {
+        "id": "C0009",
+        "predicate": "same_authenticated_session",
+        "subjects": {
+          "anchor": "P05",
+          "event": "T05",
+          "host": "APP05",
+          "boot_id": "B5",
+          "session": "S50"
+        },
+        "status": "supported_relation",
+        "support_bundles": [
+          [
+            "L50",
+            "T05"
+          ]
+        ],
+        "valid_support_bundles": [
+          [
+            "L50",
+            "T05"
+          ]
+        ],
+        "dependencies": [
+          "C0006"
+        ],
+        "proof": {
+          "validator": "scoped_identity_v1"
+        }
+      }
+    ],
+    "invalid_record_ids": [
+      "L01"
+    ],
+    "invalidations": [
+      {
+        "record_id": "L01",
+        "withdrawn_claim_ids": [
+          "C0001",
+          "C0002"
+        ]
+      }
+    ]
+  },
+  "identity_timelines": [
+    {
+      "action_id": "A0002",
+      "logged_source": "BACKUP01",
+      "host": "APP02",
+      "session": "S20",
+      "relation_semantics": "shared scoped identity; chronology does not establish causation",
+      "claim_ids": [
+        "C0003",
+        "C0004",
+        "C0005"
+      ],
+      "events": [
+        {
+          "id": "P02",
+          "at": "2026-10-01T09:10:40Z",
+          "kind": "process",
+          "host": "APP02",
+          "session": "S20",
+          "process_key": "proc-201",
+          "image": "backup-agent.exe",
+          "command": "backup-agent.exe --prepare-job",
+          "boot_id": "B2",
+          "account": "svc_ops",
+          "provenance": {
+            "file": "D:\\Code\\AI\\DataCOn\\data\\synthetic_logs.jsonl",
+            "line": 10,
+            "raw_sha256": "168b23a7a657bb3ba8d1e42cd4288b68b0b59c4f6116a4a3ed0a4e57f2748579",
+            "generated_id": false
+          }
+        },
+        {
+          "id": "F02",
+          "at": "2026-10-01T09:11:00Z",
+          "kind": "file_write",
+          "host": "APP02",
+          "session": "S20",
+          "path": "C:/Backup/prepare.ps1",
+          "process_key": "proc-201",
+          "boot_id": "B2",
+          "provenance": {
+            "file": "D:\\Code\\AI\\DataCOn\\data\\synthetic_logs.jsonl",
+            "line": 11,
+            "raw_sha256": "0b3f88c55547a1811d47be00609870e3f948eb0ac6ccd564970c67109c815ef0",
+            "generated_id": false
+          }
+        },
+        {
+          "id": "N02",
+          "at": "2026-10-01T09:11:10Z",
+          "kind": "network",
+          "host": "APP02",
+          "session": "S20",
+          "process_key": "proc-201",
+          "port": 443,
+          "destination": "10.0.0.20",
+          "boot_id": "B2",
+          "provenance": {
+            "file": "D:\\Code\\AI\\DataCOn\\data\\synthetic_logs.jsonl",
+            "line": 12,
+            "raw_sha256": "4e128fad82619bd1f32f0a90f355f54e61def119789fb02efc0ce7dd2c38897c",
+            "generated_id": false
+          }
+        }
+      ]
+    },
+    {
+      "action_id": "A0004",
+      "logged_source": "WS17",
+      "host": "APP05",
+      "session": "S50",
+      "relation_semantics": "shared scoped identity; chronology does not establish causation",
+      "claim_ids": [
+        "C0006",
+        "C0007",
+        "C0008",
+        "C0009"
+      ],
+      "events": [
+        {
+          "id": "P05",
+          "at": "2026-10-01T09:30:50Z",
+          "kind": "process",
+          "host": "APP05",
+          "session": "S50",
+          "process_key": "proc-501",
+          "image": "powershell.exe",
+          "command": "powershell.exe -EncodedCommand RwBlAHQALQBEAGEAdABlAA==",
+          "boot_id": "B5",
+          "account": "svc_ops",
+          "provenance": {
+            "file": "D:\\Code\\AI\\DataCOn\\data\\synthetic_logs.jsonl",
+            "line": 18,
+            "raw_sha256": "f3afec794277bab12f03c17680c67f7d7106a5bc75034d0fb8435c835a02bf54",
+            "generated_id": false
+          }
+        },
+        {
+          "id": "F05",
+          "at": "2026-10-01T09:31:00Z",
+          "kind": "file_write",
+          "host": "APP05",
+          "path": "C:/ProgramData/update.ps1",
+          "process_key": "proc-501",
+          "boot_id": "B5",
+          "provenance": {
+            "file": "D:\\Code\\AI\\DataCOn\\data\\synthetic_logs.jsonl",
+            "line": 19,
+            "raw_sha256": "3e8c6559eefa2ee3c777653985b5ed6deb8b6d399117bdcd21a6e7136e5fd7df",
+            "generated_id": false
+          }
+        },
+        {
+          "id": "N05",
+          "at": "2026-10-01T09:31:30Z",
+          "kind": "network",
+          "host": "APP05",
+          "process_key": "proc-501",
+          "port": 443,
+          "destination": "198.51.100.20",
+          "boot_id": "B5",
+          "provenance": {
+            "file": "D:\\Code\\AI\\DataCOn\\data\\synthetic_logs.jsonl",
+            "line": 20,
+            "raw_sha256": "3d1f81f4b1a917a44921500b2a4339bedc15864a3eac25eb2fea43ac9583c992",
+            "generated_id": false
+          }
+        },
+        {
+          "id": "T05",
+          "at": "2026-10-01T09:32:00Z",
+          "kind": "task_create",
+          "host": "APP05",
+          "session": "S50",
+          "process_key": "proc-501",
+          "command": "powershell.exe -File C:/ProgramData/update.ps1",
+          "task_name": "DailyUpdate",
+          "boot_id": "B5",
+          "provenance": {
+            "file": "D:\\Code\\AI\\DataCOn\\data\\synthetic_logs.jsonl",
+            "line": 21,
+            "raw_sha256": "86724220819750fac27be9a2c257b221d4fb6fcb24b82757de0b0a0ab45f2700",
+            "generated_id": false
+          }
+        }
+      ]
+    }
+  ],
+  "submission_preview": {
+    "official_format": false,
+    "review_record_ids": [
+      "F01",
+      "F02",
+      "F03",
+      "F05",
+      "F06",
+      "F07",
+      "F08",
+      "P05",
+      "P06B",
+      "T05"
+    ],
+    "confirmed_attack_record_ids": [],
+    "confirmed_attack_steps": []
+  },
+  "metrics": {
+    "candidate_actions": 7,
+    "supported_attributions": 2,
+    "queries_used": 16,
+    "returned_rows": 28,
+    "elapsed_seconds": 0.004829
+  }
+}

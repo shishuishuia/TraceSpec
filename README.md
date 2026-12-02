@@ -31,6 +31,26 @@ python -m unittest discover -s tests -v
 
 每个场景输出一份 `predict.json`，全部完成后写空的 `done.txt`。标准错误日志记录每场的索引数、成功解析数、跳过数、选中数和耗时。可独立定位的单条 JSON 解析失败会被跳过，无法读取的日志源或无效索引会记录场景失败。
 
+### 比赛行为覆盖
+
+| 行为 | 判定需要的关联 |
+|---|---|
+| 横向移动 | 两端观察到同一 RDP 或 SSH 连接，目标登录成功后出现同会话异常活动 |
+| 内网探测 | 同一活跃端点进程和网络侧多目的服务探测相互印证 |
+| 凭据访问 | 异常进程访问敏感凭据进程，随后同一发起进程写入对应转储记录 |
+| 跨进程执行 | 源和目标进程身份匹配，目标进程另有独立异常活动 |
+| 异常 DNS 与周期性外联 | 采集器内连接标识、端点进程及查询模式或外联时序一致 |
+| 数据收集、暂存与外传 | 同一进程读取文件并写入归档。外传还需出站方向证据，并匹配文件哈希，或观察到同进程读取该归档且网络侧完整记录同名文件 |
+| Web 服务异常执行 | 同一服务实例写入脚本、服务日志收到对应请求，随后派生异常子进程 |
+| 管理员组成员变更后使用 | 特权组变更成员 SID 与后续登录及异常会话活动一致 |
+| WMI 事件订阅 | 过滤器、消费者及绑定一一对应，随后观察到匹配的进程启动 |
+
+各条关联按场景可见字段独立判断。WMI 订阅或账号组变更缺少相应审计事件时，相应结论仍为待证。
+
+Windows 审计日志清除或已证实的审计策略削弱归入 `TA0112`。有元数据、落地和启动证据的工具伪装归入 `TA0005`。Linux 持久化可以由启动依赖注册和同名服务实际启动相互印证。战术证据保留首条高分候选，后续优先选不同动作，再用同一动作的跨采集器记录填补剩余名额。物理记录集合独立保留。
+
+历史威胁情报也可用于补充战术候选。ArcaneDoor 规则在其公开活动期内关联端点外连、Zeek 连接、TLS 与服务器证书，并要求同一主机有唯一符合条件的交互会话，其中同时出现 `lina`、配置查询和 `crash_dump`。网络侧只使用 Talos 列为可能由攻击者控制的地址。规则为已选中的进程启动记录补充 T1556 和 T1014 的候选战术，分值低于直接观测到的行为。两次相同组件调用可各占一个候选位。该判断属于活动上下文推断，认证和转储是否实际遭修改仍需要独立取证。[Cisco Talos 调查](https://blog.talosintelligence.com/arcanedoor-new-espionage-focused-campaign-found-targeting-perimeter-network-devices/) · [MITRE 活动记录](https://attack.mitre.org/campaigns/C0046/) · [T1556](https://attack.mitre.org/techniques/T1556/) · [T1014](https://attack.mitre.org/techniques/T1014/)
+
 ```powershell
 $env:DATA_PATH = (Resolve-Path -LiteralPath 'material/train').Path
 $env:ANSWER_PATH = Join-Path (Get-Location).Path 'output/a_tracespec'

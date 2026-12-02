@@ -1,0 +1,38 @@
+[
+  {
+    "scenario": "original",
+    "state": "supported",
+    "source": "WS17",
+    "reason": null,
+    "record_ids": [
+      "L01",
+      "P01",
+      "F01"
+    ]
+  },
+  {
+    "scenario": "remove_distractor_L02",
+    "state": "supported",
+    "source": "WS17",
+    "reason": null,
+    "record_ids": [
+      "L01",
+      "P01",
+      "F01"
+    ]
+  },
+  {
+    "scenario": "remove_support_P01",
+    "state": "unresolved",
+    "source": null,
+    "reason": "process_not_found",
+    "record_ids": []
+  },
+  {
+    "scenario": "remove_support_L01",
+    "state": "unresolved",
+    "source": null,
+    "reason": "session_not_found",
+    "record_ids": []
+  }
+]
