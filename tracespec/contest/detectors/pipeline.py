@@ -20,7 +20,7 @@ from .linux import LinuxEvidence
 from .linux_controls import LinuxControls
 from .masquerade import WindowsMasquerade
 from .network_activity import NetworkActivityEvidence
-from .persistence import WindowsPersistence
+from .persistence import SECURITY, SYSMON, WindowsPersistence
 from .process_activity import WindowsProcessActivity
 from .ssh_lateral import SshLateral
 from .staging import WindowsStaging
@@ -60,6 +60,13 @@ SYSTEM_LIBRARY_PATH = re.compile(r"^[a-z]:/windows/(?:system32|syswow64|winsxs)/
 ENCODED = re.compile(r"(?i)(?:^|\s)-(?:enc|encodedcommand)\s+['\"]?([A-Za-z0-9+/=]{8,32768})(?:['\"\s]|$)")
 AUDIT_REMOVAL = re.compile(r"%%(?:8448|8450)(?!\d)|\b(?:success|failure) removed\b", re.IGNORECASE)
 AUDIT_POLICY_WINDOW = 45
+RESOURCE_COPY_WINDOW = 180
+COPY_PATH = r'(?:"[a-z]:/[^"\x00-\x1f:%!^&|<>+*?]+"|[a-z]:/[^"\s:%!^&|<>+*?]+)'
+COPY_COMMAND = re.compile(
+    r'(?P<quote>"?)(?P<shell>[a-z]:/windows/system32/cmd\.exe|cmd(?:\.exe)?)(?P=quote)'
+    r'[ \t]+(?:/[ds][ \t]+)*/c[ \t]+copy[ \t]+(?:/[by][ \t]+)*'
+    rf'(?P<source>{COPY_PATH})[ \t]+(?P<target>{COPY_PATH})'
+)
 
 
 def audit_policy_change(command, image):
@@ -127,6 +134,7 @@ class Telemetry:
     parent_instance: str = ""
     host: str = ""
     signature: bool | None = None
+    exit_success: bool = False
 
 
 def clock_value(value, milliseconds=False):
@@ -231,7 +239,9 @@ def endpoint_event(filename, raw):
                      parent_instance=guid_key(values.get("ParentProcessGuid")),
                      host=root.findtext("./{*}System/{*}Computer"),
                      signature=signature_status(values.get("Signed"), values.get("SignatureStatus"))
-                     if match[1] == "7" else None)
+                     if match[1] == "7" else None,
+                     exit_success=match[1] == "4689" and bool(re.fullmatch(
+                         r"(?:0x)?0+", values.get("Status", "").strip().casefold())))
 
 
 @dataclass(slots=True)
@@ -239,6 +249,57 @@ class EndpointObservation:
     rid: str
     source: str
     event: Telemetry
+
+
+def copy_paths(event: Telemetry) -> tuple[str, str] | None:
+    """Read the two literal paths of a standalone cmd copy from telemetry."""
+    if not event.image.endswith(":/windows/system32/cmd.exe"):
+        return None
+    match = COPY_COMMAND.fullmatch(event.command.replace("\\", "/").casefold().strip(" \t"))
+    if match is None:
+        return None
+    shell = match["shell"]
+    if ":" in shell and shell != event.image:
+        return None
+    source, target = (match[name].strip('"') for name in ("source", "target"))
+    if any(not part or part.endswith((".", " ")) for path in (source, target) for part in path[3:].split("/")):
+        return None
+    return source, target
+
+
+def copy_context(scope, event, source):
+    return scope, event.parent_instance, event.parent_pid, event.parent, event.session, source.rpartition("/")[0]
+
+
+def corroborated_copy(launch, paths, births, exits):
+    """Require both Windows collectors to agree on the copy process and its exit."""
+    event = launch.event
+    sysmon_exits = [row for row in exits if row.source == SYSMON and row.event.instance == event.instance]
+    if len(sysmon_exits) != 1:
+        return ()
+    ended = sysmon_exits[0]
+    if not 0 <= ended.event.when - event.when <= RESOURCE_COPY_WINDOW:
+        return ()
+    windows_births = [row for row in births if event.when - COLLECTOR_SKEW_SECONDS <= row.event.when
+                      <= ended.event.when + COLLECTOR_SKEW_SECONDS]
+    if len(windows_births) != 2:
+        return ()
+    peers = [row for row in windows_births if row.source == SECURITY]
+    if len(peers) != 1:
+        return ()
+    peer = peers[0]
+    if (abs(peer.event.when - event.when) > COLLECTOR_SKEW_SECONDS
+            or peer.event.image != event.image or peer.event.parent != event.parent or peer.event.parent_pid != event.parent_pid
+            or peer.event.session != event.session or copy_paths(peer.event) != paths):
+        return ()
+    security_exits = [row for row in exits if row.source == SECURITY and peer.event.when <= row.event.when
+                      and abs(row.event.when - ended.event.when) <= COLLECTOR_SKEW_SECONDS]
+    if len(security_exits) != 1 or not security_exits[0].event.exit_success:
+        return ()
+    security_end = security_exits[0]
+    if security_end.event.session != event.session:
+        return ()
+    return launch, peer, ended, security_end
 
 
 def process_starts(anchor, candidates, max_age):
@@ -312,6 +373,7 @@ def detect_records(records: Iterable[tuple[str, str, int, dict]]) -> dict[str, l
     process_artifacts = defaultdict(list)
     system_modules = set()
     loads = []
+    resource_copies = defaultdict(list)
     shell_seeds = []
     network_connections = defaultdict(list)
     suspicious_http = set()
@@ -338,7 +400,7 @@ def detect_records(records: Iterable[tuple[str, str, int, dict]]) -> dict[str, l
             detector.observe(rid, directory, filename, raw)
         persistence.observe_registration(rid, directory, filename, raw)
         staging.observe_network(rid, directory, filename, raw)
-        if filename in {"ecar.json", "windows_event_sysmon.xml", "windows_event_security.xml"}:
+        if filename in {"ecar.json", SYSMON, SECURITY}:
             event = endpoint_event(filename, raw)
             if event is None:
                 continue
@@ -364,6 +426,12 @@ def detect_records(records: Iterable[tuple[str, str, int, dict]]) -> dict[str, l
                     observed = EndpointObservation(rid, filename, event)
                     key = (directory, event.image, event.pid)
                     starts[key].append(observed)
+                    if (filename == SYSMON and directory[0] == "host" and event.instance and event.parent_instance
+                            and event.parent_pid and event.parent and event.session):
+                        paths = copy_paths(event)
+                        resource_root = event.image[:3] + "windows/systemresources/"
+                        if paths and paths[1].startswith(resource_root) and paths[1].endswith(".pri"):
+                            resource_copies[copy_context(directory, event, paths[0])].append((observed, paths))
                     if event.session and audit_policy_change(event.command, event.image):
                         audit_actions[directory, event.session].append(observed)
                     if event.parent and event.parent_pid and basename(event.image) in SHELLS:
@@ -420,6 +488,16 @@ def detect_records(records: Iterable[tuple[str, str, int, dict]]) -> dict[str, l
             record("TA0112", .99, rid)
             for row in nearby:
                 record("TA0112", .96, row.rid)
+
+    # A different image can reuse the same PID. Check all Windows births for
+    # candidate PIDs, even though the lifecycle evidence must match the image.
+    copy_births_by_pid = {(context[0], launch.event.pid): []
+                          for context, copies in resource_copies.items() for launch, _ in copies}
+    if copy_births_by_pid:
+        for (scope, _, pid), observations in starts.items():
+            births = copy_births_by_pid.get((scope, pid))
+            if births is not None:
+                births.extend(row for row in observations if row.source in {SYSMON, SECURITY})
 
     marked_starts = defaultdict(set)
 
@@ -485,7 +563,28 @@ def detect_records(records: Iterable[tuple[str, str, int, dict]]) -> dict[str, l
         births = mark_birth(loader_key, load, "TA0002", .93)
         for row in recent_writes:
             record("TA0005", .97 if known_name else .90, row.rid)
-            mark_birth((directory, row.event.image, row.event.pid), row, "TA0005", .94 if known_name else .89)
+            writer_key = (directory, row.event.image, row.event.pid)
+            writer_births = mark_birth(writer_key, row, "TA0005", .94 if known_name else .89)
+            # Use an observed write and subsequent module load to corroborate a
+            # sibling copy command. The recovered records describe its process,
+            # without treating the destination file as an observed write.
+            if resource_copies and row.source == SYSMON and row.event.instance:
+                for writer in starts[writer_key]:
+                    if (writer.rid not in writer_births or writer.source != SYSMON
+                            or writer.event.instance != row.event.instance or writer.event.when > row.event.when):
+                        continue
+                    paths = copy_paths(writer.event)
+                    if paths is None or paths[1] != row.event.target:
+                        continue
+                    context = copy_context(directory, writer.event, paths[0])
+                    for launch, operands in resource_copies.get(context, ()):
+                        if (not 0 < launch.event.when - row.event.when <= RESOURCE_COPY_WINDOW
+                                or launch.event.when > at):
+                            continue
+                        key = directory, launch.event.image, launch.event.pid
+                        births_at_pid = copy_births_by_pid[directory, launch.event.pid]
+                        for evidence in corroborated_copy(launch, operands, births_at_pid, ends.get(key, ())):
+                            record("", .88, evidence.rid)
 
         if downloaded and births:
             born = [row.event for row in starts[loader_key] if row.rid in births]

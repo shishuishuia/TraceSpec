@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import unittest
 from xml.etree import ElementTree as ET
 
+from tracespec.contest import predict
 from tracespec.contest.detectors.pipeline import detect_records
 
 
@@ -33,38 +34,111 @@ def event(rid, seconds, object_type, action, image, pid, instance, *,
     return rid, f"data/{host}/ecar.json", 1, raw
 
 
-def sysmon_file_create(rid, seconds, image, pid, target):
+def windows_event(rid, seconds, event_id, fields, *, collector="sysmon", host=None, directory="workstation"):
     root = ET.Element("Event", xmlns="http://schemas.microsoft.com/win/2004/08/events/event")
     system = ET.SubElement(root, "System")
-    ET.SubElement(system, "Provider", Name="Microsoft-Windows-Sysmon")
-    ET.SubElement(system, "EventID").text = "11"
+    provider = "Microsoft-Windows-Sysmon" if collector == "sysmon" else "Microsoft-Windows-Security-Auditing"
+    ET.SubElement(system, "Provider", Name=provider)
+    ET.SubElement(system, "EventID").text = event_id
     ET.SubElement(system, "TimeCreated", SystemTime=datetime.fromtimestamp(seconds, timezone.utc).isoformat())
+    if host is not None:
+        ET.SubElement(system, "Computer").text = host
     data = ET.SubElement(root, "EventData")
-    fields = {
+    for key, value in fields.items():
+        ET.SubElement(data, "Data", Name=key).text = value
+    raw = {"raw_text": ET.tostring(root, encoding="unicode")}
+    return rid, f"data/{directory}/windows_event_{collector}.xml", 1, raw
+
+
+def sysmon_file_create(rid, seconds, image, pid, target):
+    return windows_event(rid, seconds, "11", {
         "ProcessGuid": "{96f915ac-0c58-43b8-a55c-acb24b4bcc77}",
         "ProcessId": str(pid),
         "Image": image,
         "TargetFilename": target,
-    }
-    for key, value in fields.items():
-        ET.SubElement(data, "Data", Name=key).text = value
-    return rid, "data/workstation/windows_event_sysmon.xml", 1, {"raw_text": ET.tostring(root, encoding="unicode")}
+    })
 
 
 def security_audit(rid, seconds, event_id, *, host="workstation.test", session="0x14", changes=""):
-    root = ET.Element("Event", xmlns="http://schemas.microsoft.com/win/2004/08/events/event")
-    system = ET.SubElement(root, "System")
-    ET.SubElement(system, "Provider", Name="Microsoft-Windows-Security-Auditing")
-    ET.SubElement(system, "EventID").text = event_id
-    ET.SubElement(system, "TimeCreated", SystemTime=datetime.fromtimestamp(seconds, timezone.utc).isoformat())
-    ET.SubElement(system, "Computer").text = host
-    data = ET.SubElement(root, "EventData")
-    ET.SubElement(data, "Data", Name="SubjectLogonId").text = session
-    ET.SubElement(data, "Data", Name="AuditPolicyChanges").text = changes
-    return rid, "data/security-export/windows_event_security.xml", 1, {"raw_text": ET.tostring(root, encoding="unicode")}
+    return windows_event(rid, seconds, event_id, {"SubjectLogonId": session, "AuditPolicyChanges": changes},
+                         collector="security", host=host, directory="security-export")
+
+
+def resource_copy_evidence(*, source_dir="C:/ProgramData/Example Package",
+                           parent_guid="{00000000-0000-0000-0000-000000000001}", exit_status="0x0"):
+    host = "workstation.test"
+    shell = "C:/Windows/System32/cmd.exe"
+    service = "C:/Windows/System32/svchost.exe"
+    app = "C:/Program Files/Example/app.exe"
+    library = "C:/Program Files/Example/version.dll"
+    resource = "C:/Windows/SystemResources/Example/language.pri"
+    anchor_source = "C:/ProgramData/Example Package/fixture.dll"
+    resource_command = f'{shell} /c copy "{source_dir}/language.pri" "{resource}"'
+    writer = {"Image": shell, "ProcessId": "30", "ProcessGuid": "{00000000-0000-0000-0000-000000000002}"}
+    loader = {"Image": app, "ProcessId": "40", "ProcessGuid": "{00000000-0000-0000-0000-000000000003}"}
+    related = {"Image": shell, "ProcessId": "50", "ProcessGuid": "{00000000-0000-0000-0000-000000000004}"}
+    context = {"ParentImage": service, "ParentProcessId": "18", "LogonId": "0x3e7"}
+    anchor = [
+        windows_event("anchor-start", 100, "1", {
+            **writer, **context, "ParentProcessGuid": "{00000000-0000-0000-0000-000000000001}",
+            "CommandLine": f'{shell} /c copy "{anchor_source}" "{library}"',
+        }, host=host),
+        windows_event("anchor-write", 101, "11", {**writer, "TargetFilename": library}, host=host),
+        windows_event("loader-start", 215, "1", loader, host=host),
+        windows_event("module-load", 219, "7", {**loader, "ImageLoaded": library}, host=host),
+    ]
+    resource_lifetime = [
+        windows_event("resource-sysmon-start", 203, "1", {
+            **related, **context, "ParentProcessGuid": parent_guid, "CommandLine": resource_command,
+        }, host=host),
+        windows_event("resource-security-start", 203.1, "4688", {
+            "NewProcessName": shell, "NewProcessId": "0x32", "ParentProcessName": service,
+            "ProcessId": "0x12", "TargetLogonId": "0x3e7", "CommandLine": resource_command,
+        }, collector="security", host=host, directory="security-export"),
+        windows_event("resource-sysmon-exit", 207, "5", related, host=host),
+        windows_event("resource-security-exit", 207.2, "4689", {
+            "ProcessName": shell, "ProcessId": "0x32", "SubjectLogonId": "0x3e7", "Status": exit_status,
+        }, collector="security", host=host, directory="security-export"),
+    ]
+    return anchor, resource_lifetime
 
 
 class EndpointCorrelationTests(unittest.TestCase):
+    def test_resource_copy_lifetime_is_recovered_as_physical_evidence(self):
+        anchor, resource_lifetime = resource_copy_evidence()
+        rows = anchor + resource_lifetime
+        original = predict(anchor, {row[0] for row in anchor})
+        result = predict(reversed(rows), {row[0] for row in rows})
+        self.assertEqual(result["ta_physical_ids"], original["ta_physical_ids"])
+        expected_ids = set(original["physical_id_set"]) | {row[0] for row in resource_lifetime}
+        self.assertEqual(set(result["physical_id_set"]), expected_ids)
+
+    def test_resource_copy_requires_a_matched_anchor(self):
+        anchor, resource_lifetime = resource_copy_evidence()
+        self.assertEqual(detect_records(resource_lifetime), {})
+        for missing in ("anchor-start", "anchor-write", "module-load"):
+            with self.subTest(missing=missing):
+                remaining = [row for row in anchor if row[0] != missing]
+                self.assertEqual(detect_records(remaining + resource_lifetime), detect_records(remaining))
+
+    def test_resource_copy_rejects_conflicting_context_or_ambiguous_lifetime(self):
+        variants = (
+            {"source_dir": "C:/ProgramData/Other Package"},
+            {"parent_guid": "{00000000-0000-0000-0000-000000000005}"},
+            {"exit_status": "0x1"},
+        )
+        for variant in variants:
+            with self.subTest(variant=variant):
+                anchor, resource_lifetime = resource_copy_evidence(**variant)
+                self.assertEqual(detect_records(anchor + resource_lifetime), detect_records(anchor))
+        anchor, resource_lifetime = resource_copy_evidence()
+        for image in ("C:/Windows/System32/cmd.exe", "C:/Program Files/Example/updater.exe"):
+            with self.subTest(reused_pid_image=image):
+                reused = windows_event("reused-pid", 205, "1", {
+                    "Image": image, "ProcessId": "50", "ProcessGuid": "{00000000-0000-0000-0000-000000000006}",
+                }, host="workstation.test")
+                self.assertEqual(detect_records(anchor + resource_lifetime + [reused]), detect_records(anchor))
+
     def test_observed_audit_clear_maps_to_defense_impairment(self):
         result = detect_records([security_audit("cleared", 100, "1102")])
         self.assertEqual(result, {"TA0112": [(.99, "cleared")]})
