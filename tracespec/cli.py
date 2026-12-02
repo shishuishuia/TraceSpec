@@ -7,6 +7,8 @@ from pathlib import Path
 from .investigation import run
 from .investigation.comparison import compare as compare_strategies
 from .telemetry.events import JsonlAdapter, load_events
+from .agent import AgentRuntime
+from .agent.client import ReplayClient
 
 
 def write_json(path: Path, value: dict):
@@ -35,6 +37,14 @@ def main():
     analyze.add_argument("--invalidate-id", action="append", default=[], help="invalidate evidence after investigation")
     compare = sub.choices["compare"]
     compare.add_argument("--truth", type=Path, help="optional synthetic attribution labels, never passed to the detector")
+    agent_parser = sub.add_parser("agent", help="run model-backed or replayed investigation on canonical JSONL")
+    agent_parser.add_argument("--logs", type=Path, nargs="+", required=True)
+    agent_parser.add_argument("--adapter", type=Path)
+    agent_parser.add_argument("--output", type=Path, required=True)
+    agent_parser.add_argument("--replay", type=Path, help="deterministic JSON response list; makes no API calls")
+    agent_parser.add_argument("--exclude-id", action="append", default=[])
+    agent_parser.add_argument("--budget", type=int, default=4)
+    agent_parser.add_argument("--max-rows", type=int, default=24)
     args = parser.parse_args()
     sweep_budgets = getattr(args, "sweep_budgets", None)
     if any(budget < 0 for budget in sweep_budgets or [args.budget]) or args.max_rows < 1:
@@ -47,7 +57,31 @@ def main():
         if unknown:
             raise ValueError(f"unknown exclusion ids: {sorted(unknown)}")
         events = [event for event in events if event.record_id not in args.exclude_id]
-        if args.command == "analyze":
+        if args.command == "agent":
+            if args.replay:
+                responses = json.loads(args.replay.read_text(encoding="utf-8"))
+                if not isinstance(responses, list):
+                    raise ValueError("replay must contain a JSON array of decisions")
+                runtime = AgentRuntime(ReplayClient(responses), max_cases=1, max_queries=args.budget,
+                                       max_rows=args.max_rows)
+            else:
+                runtime = AgentRuntime.from_env()
+                if runtime is None:
+                    raise ValueError("model config missing; fill runtime environment variables or use --replay")
+            # This local CLI writes its audit inside --output, never through the optional contest audit path.
+            runtime.audit_root = None
+            index = runtime.new_index()
+            try:
+                for event in events:
+                    index.add(event)
+                index.finalize([])
+                prediction = runtime.review_scene(index, {"ta_physical_ids": {}, "physical_id_set": []}, "local")
+                report = {"schema_version": "tracespec-agent-local/1", "prediction": prediction,
+                          "agent_audit": runtime.reports[-1],
+                          "note": "Canonical-log investigation output; official input uses tracespec.contest."}
+            finally:
+                index.close()
+        elif args.command == "analyze":
             report = run(events, strategy=args.strategy, budget=args.budget,
                          max_rows=args.max_rows, invalidate_ids=args.invalidate_id)
         else:
@@ -71,7 +105,8 @@ def main():
                 report = compare_strategies(events, budget=args.budget, max_rows=args.max_rows, truth=truth)
         # A generated report must not overwrite any input log or adapter/labels.
         input_paths = {path.resolve() for path in args.logs}
-        input_paths.update(path.resolve() for path in (args.adapter, getattr(args, "truth", None)) if path)
+        input_paths.update(path.resolve() for path in (args.adapter, getattr(args, "truth", None),
+                                                       getattr(args, "replay", None)) if path)
         if args.output.resolve() in input_paths:
             raise ValueError("output must not overwrite an input file")
         write_json(args.output, report)

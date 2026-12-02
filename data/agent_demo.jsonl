@@ -1,0 +1,3 @@
+{"id":"W1","at":"2026-10-01T09:00:00Z","kind":"file_write","host":"DEMO01","boot_id":"B1","path":"C:/Temp/support.ps1"}
+{"id":"P1","at":"2026-10-01T09:00:10Z","kind":"process","host":"DEMO01","boot_id":"B1","process_key":"launched-instance","image":"powershell.exe","command":"powershell.exe -File C:/Temp/support.ps1"}
+{"id":"N1","at":"2026-10-01T09:00:15Z","kind":"network","host":"DEMO01","boot_id":"B1","process_key":"launched-instance","destination":"198.51.100.20","port":443}

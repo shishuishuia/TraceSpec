@@ -9,11 +9,14 @@ from json import JSONDecodeError
 import os
 from pathlib import Path
 import re
+import sqlite3
 import sys
 from time import perf_counter
 from types import ModuleType
 
 from ..telemetry.signals import signals
+from ..agent import AgentRuntime
+from ..agent.client import AgentError
 from .detectors.pipeline import detect_records
 from .ranking import (
     TOP_LIMIT,
@@ -111,7 +114,7 @@ def indexed_records(reader: ModuleType, index_path: Path, data_dir: Path,
             raise ScenarioInputError("stage=source_read error=no_decodable_indexed_rows")
 
 
-def predict(records: Iterable[IndexedRecord], seen_ids: set[str], *,
+def _predict_rules(records: Iterable[IndexedRecord], seen_ids: set[str], *,
             evidence_records: Callable[[set[str]], Iterable[IndexedRecord]] | None = None) -> dict:
     tactic_hints: dict[str, set[str]] = {}
     observations: dict[str, ActionObservation] = {}
@@ -175,12 +178,62 @@ def predict(records: Iterable[IndexedRecord], seen_ids: set[str], *,
     return {"ta_physical_ids": ta_physical_ids, "physical_id_set": sorted(matching_ids)}
 
 
-def run_contest(data_root: Path, answer_root: Path) -> int:
+def predict(records: Iterable[IndexedRecord], seen_ids: set[str], *,
+            evidence_records: Callable[[set[str]], Iterable[IndexedRecord]] | None = None,
+            agent: AgentRuntime | None = None, scene_name: str = "scene",
+            remaining_scenes: int = 1) -> dict:
+    if agent is None or not agent.has_capacity(remaining_scenes):
+        return _predict_rules(records, seen_ids, evidence_records=evidence_records)
+    try:
+        index = agent.new_index()
+    except (OSError, RuntimeError, sqlite3.Error):
+        print("[tracespec-agent] fallback reason=index_unavailable", file=sys.stderr)
+        return _predict_rules(records, seen_ids, evidence_records=evidence_records)
+    indexing_failed = False
+
+    def observed():
+        nonlocal indexing_failed
+        for row in records:
+            if not indexing_failed:
+                try:
+                    event = normalize_record(*row)
+                    if event is not None:
+                        index.add(event)
+                except (OSError, ValueError, TypeError, OverflowError, sqlite3.Error):
+                    indexing_failed = True
+            yield row
+
+    try:
+        baseline = _predict_rules(observed(), seen_ids, evidence_records=evidence_records)
+        if indexing_failed:
+            print("[tracespec-agent] fallback reason=index_failed", file=sys.stderr)
+            return baseline
+        try:
+            index.finalize(baseline["physical_id_set"])
+            enriched = agent.review_scene(index, baseline, scene_name, remaining_scenes)
+            if (set(enriched) != {"ta_physical_ids", "physical_id_set"}
+                    or set(enriched["physical_id_set"]) - seen_ids
+                    or not set(baseline["physical_id_set"]) <= set(enriched["physical_id_set"])):
+                raise ValueError("invalid agent enrichment")
+            return enriched
+        except (AgentError, ValueError, TypeError, KeyError, OSError, RuntimeError, sqlite3.Error):
+            print("[tracespec-agent] fallback reason=enrichment_failed", file=sys.stderr)
+            return baseline
+    finally:
+        try:
+            index.close()
+        except (OSError, sqlite3.Error):
+            print("[tracespec-agent] cleanup_failed", file=sys.stderr)
+
+
+def run_contest(data_root: Path, answer_root: Path, *, agent: AgentRuntime | None = None) -> int:
     reader = starter_reader()
     data_root = data_root.resolve()
     answer_root = answer_root.resolve()
     if answer_root.is_relative_to(data_root) or data_root.is_relative_to(answer_root):
         raise ScenarioInputError("stage=setup error=overlapping_data_and_answer_paths")
+    if agent is not None:
+        agent.check_audit_path(data_root, answer_root)
     scenarios = reader._discover_scenarios(data_root)
     if not scenarios:
         raise ScenarioInputError("stage=setup error=no_indexed_scenarios")
@@ -207,7 +260,8 @@ def run_contest(data_root: Path, answer_root: Path) -> int:
 
         try:
             records = indexed_records(reader, index_path, data_dir, seen_ids, stats=stats)
-            prediction = predict(records, seen_ids, evidence_records=evidence_records)
+            prediction = predict(records, seen_ids, evidence_records=evidence_records,
+                                 agent=agent, scene_name=name, remaining_scenes=planned - position + 1)
             reader.validate_prediction(prediction)
         except (OSError, ValueError, TypeError, OverflowError) as error:
             failure = str(error) if isinstance(error, ScenarioInputError) else f"stage=predict error={type(error).__name__}"
@@ -236,7 +290,7 @@ def main() -> int:
         print("DATA_PATH and ANSWER_PATH must be set", file=sys.stderr)
         return 1
     try:
-        return run_contest(Path(data), Path(answer))
+        return run_contest(Path(data), Path(answer), agent=AgentRuntime.from_env())
     except ScenarioInputError as error:
         print(f"[tracespec] {error}", file=sys.stderr)
         return 1

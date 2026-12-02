@@ -1,0 +1,52 @@
+[
+  {
+    "hypotheses": [
+      {"kind":"attack","explanation":"A staged script may be executed and contact a remote endpoint.","prediction":"A later process names the exact script path.","status":"plausible"},
+      {"kind":"business","explanation":"An authorized support job may prepare this script.","prediction":"Execution belongs to a known support workflow.","status":"plausible"},
+      {"kind":"other","explanation":"The write alone does not establish execution or intent.","prediction":"No matching launch may be observable.","status":"unresolved"}
+    ],
+    "next_query":{"tool":"file_history","anchor_record_id":"W1"},
+    "query_reason":"Check whether the written script is actually referenced by a later launch.",
+    "assessment":"unresolved","claims":[]
+  },
+  {
+    "hypotheses": [
+      {"kind":"attack","explanation":"The later process launches the staged script.","prediction":"The launched instance has related network activity.","status":"plausible"},
+      {"kind":"business","explanation":"A support script could also launch PowerShell.","prediction":"The launched instance may have ordinary support activity.","status":"plausible"},
+      {"kind":"other","explanation":"The subsequent process activity is not yet observed.","prediction":"Additional telemetry may be unavailable.","status":"unresolved"}
+    ],
+    "next_query":{"tool":"process_activity","anchor_record_id":"P1"},
+    "query_reason":"Inspect the launched instance rather than nearby unrelated processes.",
+    "assessment":"unresolved","claims":[]
+  },
+  {
+    "hypotheses": [
+      {"kind":"attack","explanation":"For this replay fixture, treat the staged launch with matching network activity as an attack candidate.","prediction":"Removing the matched process or network witness breaks the proposed evidence template.","status":"supported"},
+      {"kind":"business","explanation":"This replay assumes the support workflow explanation has been rejected; real model assessment requires independent evaluation.","prediction":"Independent authorization evidence could overturn this interpretation.","status":"refuted"},
+      {"kind":"other","explanation":"Other intent remains possible; the replay is not a real model judgment.","prediction":"More business context could change the assessment.","status":"unresolved"}
+    ],
+    "next_query":null,"query_reason":"","assessment":"attack",
+    "claims":[{
+      "predicate":"script_execution","record_ids":["W1","P1","N1"],
+      "fields":[
+        {"record_id":"W1","field":"host","value":"DEMO01","query_id":null},
+        {"record_id":"W1","field":"at","value":"2026-10-01T09:00:00+00:00","query_id":null},
+        {"record_id":"W1","field":"kind","value":"file_write","query_id":null},
+        {"record_id":"W1","field":"boot_id","value":"B1","query_id":null},
+        {"record_id":"W1","field":"path","value":"C:/Temp/support.ps1","query_id":null},
+        {"record_id":"P1","field":"host","value":"DEMO01","query_id":"L0001:Q1"},
+        {"record_id":"P1","field":"at","value":"2026-10-01T09:00:10+00:00","query_id":"L0001:Q1"},
+        {"record_id":"P1","field":"kind","value":"process","query_id":"L0001:Q1"},
+        {"record_id":"P1","field":"command","value":"powershell.exe -File C:/Temp/support.ps1","query_id":"L0001:Q1"},
+        {"record_id":"P1","field":"process_key","value":"launched-instance","query_id":"L0001:Q1"},
+        {"record_id":"P1","field":"boot_id","value":"B1","query_id":"L0001:Q1"},
+        {"record_id":"N1","field":"host","value":"DEMO01","query_id":"L0001:Q2"},
+        {"record_id":"N1","field":"at","value":"2026-10-01T09:00:15+00:00","query_id":"L0001:Q2"},
+        {"record_id":"N1","field":"kind","value":"network","query_id":"L0001:Q2"},
+        {"record_id":"N1","field":"destination","value":"198.51.100.20","query_id":"L0001:Q2"},
+        {"record_id":"N1","field":"process_key","value":"launched-instance","query_id":"L0001:Q2"},
+        {"record_id":"N1","field":"boot_id","value":"B1","query_id":"L0001:Q2"}
+      ]
+    }]
+  }
+]

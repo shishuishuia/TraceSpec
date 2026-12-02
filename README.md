@@ -2,6 +2,14 @@
 
 TraceSpec 使用 Python 标准库离线分析日志。DataCon 入口生成官方格式的预测。调查入口用于演示如何从日志发现候选、定向查询身份、核验字段关系并维护证据依赖。`active` 根据现有字段选择身份查询路径，攻击和业务解释以待核验假设呈现。
 
+**2026-12-02 新增 LLM 入口**：`tracespec.agent` 已提供 OpenAI 兼容客户端、攻击/业务竞争解释、迭代只读补证、字段及行为模板验证、全局费用/时间预算与规则回退，并接入比赛入口。API 配置当前留空，真实模型效果尚未测得。实现边界与配置见 [LLM 使用说明](docs/LLM_AGENT.md)。
+
+```powershell
+python -B -m tracespec agent --logs data/agent_demo.jsonl --replay data/agent_replay.json --output output/agent_replay_demo.json
+```
+
+上面的重放命令不调用真实模型，用模拟响应演示“查文件历史→查启动进程活动→验证字段→追加预测”。比赛入口无有效 API 配置时保持规则基线。现有 v8 tar 尚未重新打包本次新增代码。
+
 ## 项目结构
 
 | 目录 | 内容 |
@@ -11,6 +19,7 @@ TraceSpec 使用 Python 标准库离线分析日志。DataCon 入口生成官方
 | `tracespec/telemetry/` | 共享事件模型、字段标准化和行为线索 |
 | `tracespec/investigation/` | 只读查询、取证规划、调查与策略对照 |
 | `tracespec/evidence/` | 字段溯源、证据依赖及撤回 |
+| `tracespec/agent/` | LLM 客户端、迭代调查、场景索引、验证与预算回退 |
 | `tests/contest/`、`tests/investigation/` | 对应的入口、检测和调查回归 |
 
 ## 快速运行
@@ -164,9 +173,9 @@ python -m tracespec analyze --logs data/synthetic_logs.jsonl --invalidate-id L01
 
 下一步可独立开展：
 
-1. 将 `investigation/planning.py` 的路由接口扩成迭代工具规划接口，并按 `prompts/investigator.md` 接入结构化 LLM 输出、验证器和可重放调查轨迹。
-2. 增加真实业务上下文取证工具，评估攻击/业务竞争解释能否减少误报；模型自报置信度不作已校准概率。
-3. 官方数据发布后接入真实解析器、提交适配器与评测器，按完整案件划分验证集，再判断哪些规则和主动查询有效。
-4. 有足够跨案件轨迹后再考虑 ProbGuard 式风险监控或动作条件模型，评估其相对规则策略的额外收益。
+1. 填入本地模型 API 配置，验证真实 JSON 输出、判断质量、token 与费用；当前已完成模型客户端和比赛入口的迭代调查接入。
+2. 增加独立业务授权上下文工具，并评估竞争解释是否减少误报。模型自报置信度不作已校准概率。
+3. 扩展独立案件及未覆盖日志模板，复测 A 榜与 B 榜；调查入口 `analyze` 仍保持规则策略，新的 LLM 调查使用 `agent` 或比赛入口。
+4. 导出全部检测器内部支撑路径，并积累跨案件轨迹后再考虑 ProbGuard 式学习监控。
 
 详细研究方案见 `research/APT_agent_proposal.md`。
